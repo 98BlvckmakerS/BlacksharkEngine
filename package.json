@@ -44,7 +44,7 @@
     ],
     "win": {
       "target": [{ "target": "nsis", "arch": ["x64"] }],
-      "icon": "build-res/icon.png"
+      "icon": "build-res/icon.ico"
     },
     "nsis": {
       "oneClick": false,
