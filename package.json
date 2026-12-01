@@ -1,0 +1,22 @@
+{
+  "name": "blackshark-engine",
+  "version": "0.1.0",
+  "description": "BlackShark Engine: a desktop game engine and editor for browser games, with built-in Claude and git.",
+  "main": "app/main.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node tools/smoke-test.js"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0"
+  }
+}

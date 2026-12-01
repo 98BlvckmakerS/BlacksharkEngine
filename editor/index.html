@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BlackShark Engine</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blackshark: data: blob:; script-src 'self' blackshark: 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' blackshark: 'unsafe-inline'; img-src 'self' blackshark: data: blob:; media-src blackshark: blob: data:; connect-src blackshark: data: blob:;">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "/node_modules/three/build/three.module.js",
+  "three/addons/": "/node_modules/three/examples/jsm/",
+  "@dimforge/rapier3d-compat": "/node_modules/@dimforge/rapier3d-compat/dist/rapier.mjs"
+} }
+</script>
+</head>
+<body>
+
+<!-- Home: pick or create a project -->
+<section id="home" class="screen">
+  <div class="home-card">
+    <div class="brand"><span class="logo">BS</span><div><h1>BlackShark Engine</h1><p>Build browser games with an editor, git and Claude built in.</p></div></div>
+    <div class="home-grid">
+      <div class="home-col">
+        <h2>New project</h2>
+        <label>Name <input id="np-name" placeholder="My New Game" value=""></label>
+        <label>Start from
+          <select id="np-template">
+            <option value="starter">Starter (player, coins, crates, physics)</option>
+            <option value="empty">Empty 3D scene</option>
+          </select>
+        </label>
+        <button id="np-create" class="primary">Create project…</button>
+        <p class="hint">You choose the parent folder next. The project gets its own git repository.</p>
+      </div>
+      <div class="home-col">
+        <h2>Open</h2>
+        <button id="open-folder">Open project folder…</button>
+        <h3>Recent</h3>
+        <ul id="recent" class="recent"></ul>
+      </div>
+    </div>
+    <div class="home-foot"><span id="home-claude" class="pill">Claude: checking…</span><span id="home-mcp" class="pill"></span></div>
+    <div id="home-error" class="error-box hidden"></div>
+  </div>
+</section>
+
+<!-- Editor -->
+<section id="editor" class="screen hidden">
+  <header id="toolbar">
+    <div class="tb-group">
+      <button id="tb-home" title="Close project">⌂</button>
+      <span id="tb-project" class="tb-title"></span>
+      <span id="tb-scene" class="tb-scene"></span>
+    </div>
+    <div class="tb-group">
+      <button id="tb-save" title="Save scene (Ctrl+S)">Save</button>
+      <button id="tb-undo" title="Undo (Ctrl+Z)">↶</button>
+      <button id="tb-redo" title="Redo (Ctrl+Y)">↷</button>
+      <span class="sep"></span>
+      <button class="tb-mode active" data-mode="translate" title="Move (W)">Move</button>
+      <button class="tb-mode" data-mode="rotate" title="Rotate (E)">Rotate</button>
+      <button class="tb-mode" data-mode="scale" title="Scale (R)">Scale</button>
+      <button id="tb-snap" title="Snap to grid">Snap</button>
+    </div>
+    <div class="tb-group">
+      <button id="tb-play" class="play" title="Play (Ctrl+P)">▶ Play</button>
+    </div>
+    <div class="tb-group">
+      <button id="tb-build" title="Export to build/web">Export web</button>
+      <button id="tb-preview" title="Open the exported game in your browser">Preview in browser</button>
+    </div>
+  </header>
+
+  <aside id="left" class="panel">
+    <div class="panel-head"><span>Hierarchy</span>
+      <div class="dropdown"><button id="add-btn" class="small">+ Add</button><div id="add-menu" class="menu hidden"></div></div>
+    </div>
+    <div id="hierarchy" class="panel-body tree"></div>
+  </aside>
+
+  <main id="center">
+    <div id="viewport"><canvas id="canvas" tabindex="0"></canvas><div id="game-ui"></div>
+      <div id="vp-hint">Right-drag to orbit · Middle-drag to pan · Scroll to zoom · W/E/R move/rotate/scale · F focus · Del delete</div>
+      <div id="vp-playing" class="hidden">PLAYING · press Esc or Stop to return</div>
+    </div>
+  </main>
+
+  <aside id="right" class="panel">
+    <div class="panel-head"><span id="inspector-title">Inspector</span></div>
+    <div id="inspector" class="panel-body"></div>
+  </aside>
+
+  <section id="bottom" class="panel">
+    <div class="tabs">
+      <button class="tab active" data-tab="assets">Assets</button>
+      <button class="tab" data-tab="console">Console <span id="console-badge" class="badge hidden"></span></button>
+      <button class="tab" data-tab="git">Source Control <span id="git-badge" class="badge hidden"></span></button>
+    </div>
+    <div id="tab-assets" class="tab-body"></div>
+    <div id="tab-console" class="tab-body hidden"></div>
+    <div id="tab-git" class="tab-body hidden"></div>
+  </section>
+
+  <aside id="claude" class="panel">
+    <div class="panel-head"><span>Claude</span>
+      <div class="row-gap">
+        <select id="cl-mode" title="What Claude may do without asking">
+          <option value="acceptEdits">Edit files + engine tools</option>
+          <option value="bypassPermissions">Full access (incl. commands)</option>
+          <option value="plan">Plan only (no changes)</option>
+        </select>
+        <button id="cl-new" class="small" title="Start a new conversation">New chat</button>
+      </div>
+    </div>
+    <div id="cl-status" class="cl-status"></div>
+    <div id="cl-log" class="cl-log"></div>
+    <div class="cl-input">
+      <label class="check"><input type="checkbox" id="cl-checkpoint" checked> Git checkpoint before and after</label>
+      <textarea id="cl-text" rows="3" placeholder="Ask Claude to build something… e.g. “add 5 more coins in a circle and make them spin faster”"></textarea>
+      <div class="row-gap"><button id="cl-send" class="primary">Send</button><button id="cl-stop" class="hidden">Stop</button></div>
+    </div>
+  </aside>
+</section>
+
+<!-- Code editor modal -->
+<div id="code-modal" class="modal hidden">
+  <div class="modal-card">
+    <div class="modal-head"><span id="code-title"></span><div class="row-gap"><span id="code-state" class="muted"></span><button id="code-save" class="primary small">Save (Ctrl+S)</button><button id="code-close" class="small">Close</button></div></div>
+    <div class="code-wrap"><pre id="code-lines"></pre><textarea id="code-text" spellcheck="false"></textarea></div>
+  </div>
+</div>
+
+<!-- Prompt modal -->
+<div id="prompt-modal" class="modal hidden">
+  <div class="modal-card small-card">
+    <div class="modal-head"><span id="prompt-title"></span></div>
+    <div class="pad"><input id="prompt-input"><div class="row-gap right"><button id="prompt-cancel">Cancel</button><button id="prompt-ok" class="primary">OK</button></div></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
