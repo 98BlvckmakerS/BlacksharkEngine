@@ -10,14 +10,19 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { TGALoader } from 'three/addons/loaders/TGALoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { VisualScript } from './visual-script.js';
+import { BehaviourTree } from './behaviour-tree.js';
+import { AnimController } from './anim-graph.js';
+import { VFXSystem, loadVfx } from './vfx.js';
 
 export { THREE };
+export { VisualScript, BehaviourTree, AnimController, VFXSystem, loadVfx };
 
 const DEG = Math.PI / 180;
 export const PRIMITIVES = ['box', 'sphere', 'cylinder', 'capsule', 'cone', 'plane'];
 export const OBJECT_TYPES = {
   box: 'Box', sphere: 'Sphere', cylinder: 'Cylinder', capsule: 'Capsule', cone: 'Cone',
-  plane: 'Plane', model: 'Model', light: 'Light', camera: 'Camera', empty: 'Empty',
+  plane: 'Plane', model: 'Model', light: 'Light', camera: 'Camera', empty: 'Empty', vfx: 'VFX',
 };
 
 export function uid() {
@@ -54,6 +59,10 @@ export function defaultObject(type, extra = {}) {
   if (type === 'model') {
     def.props = { model: '', toon: false, outline: false, castShadow: true, receiveShadow: true };
     def.animation = { clip: '', autoplay: true, loop: true };
+  }
+  if (type === 'vfx') {
+    def.props = { effect: '', autoplay: true };
+    def.transform.position = [0, 0.5, 0];
   }
   if (type === 'light') {
     def.name = 'Sun';
@@ -311,6 +320,17 @@ export async function buildObject(def, ctx = {}) {
       const c = obj.shadow.camera;
       if (c.isOrthographicCamera) { const r = p.shadowRange ?? 30; c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.far = 200; }
     }
+  } else if (def.type === 'vfx') {
+    obj = new THREE.Group();
+    if (p.effect) {
+      try {
+        const json = await loadVfx(p.effect, ctx.baseUrl, { fresh: !!ctx.freshVfx });
+        const sys = new VFXSystem(json, { baseUrl: ctx.baseUrl });
+        obj.add(sys.object);
+        obj.userData.vfx = sys;
+        if (p.autoplay !== false) sys.play();
+      } catch (e) { ctx.log?.('error', `Could not load effect "${p.effect}" for ${def.name}: ${e.message || e}`); }
+    }
   } else if (def.type === 'camera') {
     obj = new THREE.PerspectiveCamera(p.fov ?? 60, 1, p.near ?? 0.1, p.far ?? 1000);
   } else {
@@ -440,10 +460,12 @@ export class GameRuntime {
     this.time = { elapsed: 0, dt: 0, frame: 0 };
     this.scripts = [];
     this.mixers = [];
+    this.controllers = [];
+    this.vfx = [];
     this.ui = new UI(this.uiRoot);
     this.game = this._makeApi();
 
-    for (const obj of this.objects.values()) this._setupAnimation(obj);
+    for (const obj of this.objects.values()) { await this._setupAnimation(obj); if (obj.userData.vfx) this.vfx.push(obj.userData.vfx); }
     await this._setupPhysics();
     for (const def of this.sceneJson.objects) await this._attachScripts(this.objects.get(def.id), def);
 
@@ -490,7 +512,13 @@ export class GameRuntime {
       while (this._acc >= step && n < 4) { this._physicsStep(); this._acc -= step; n++; }
     }
     for (const s of this.scripts) this._call(s, 'lateUpdate', dt);
+    for (const c of this.controllers) { try { c.update(dt); } catch (e) { this.log('error', `${c.src}: ${e.message}`); this.controllers = this.controllers.filter((x) => x !== c); } }
     for (const m of this.mixers) m.update(dt);
+    for (let i = this.vfx.length - 1; i >= 0; i--) {
+      const v = this.vfx[i];
+      v.update(dt);
+      if (v.autoDispose && v.finished) { v.dispose(); this.vfx.splice(i, 1); }
+    }
     this.input.endFrame();
     if (this.camera.isPerspectiveCamera && this.camera.aspect !== this.canvas.clientWidth / this.canvas.clientHeight) this._resize();
     this.renderer.render(this.scene, this.camera);
@@ -509,6 +537,19 @@ export class GameRuntime {
       if (!sc.src) continue;
       try {
         const url = new URL(sc.src, this.baseUrl).href + (this.project.cacheBust ? `?v=${Date.now()}` : '');
+        if (/\.(vs|bt)\.json$/i.test(sc.src)) {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await res.json();
+          const inst = /\.vs\.json$/i.test(sc.src) ? new VisualScript(json, sc.src) : new BehaviourTree(json, sc.src);
+          inst.setParams(clone(sc.params || {}));
+          inst.object = obj; inst.game = this.game; inst.THREE = THREE;
+          inst.rb = obj.userData.rb || null; inst.anim = obj.userData.anim || null;
+          const s = { inst, obj, src: sc.src, alive: true, graph: true };
+          this.scripts.push(s);
+          (obj.userData.scripts ||= []).push(s);
+          continue;
+        }
         const mod = await import(url);
         const Def = mod.default;
         if (!Def) throw new Error('script has no "export default"');
@@ -527,15 +568,31 @@ export class GameRuntime {
     }
   }
 
-  _setupAnimation(obj) {
+  async _setupAnimation(obj) {
     const clips = obj.userData.animations;
     if (!clips?.length) return;
     const mixer = new THREE.AnimationMixer(obj);
     this.mixers.push(mixer);
     let current = null;
+    const a = obj.userData.def.animation;
+    let ctrl = null;
+    if (a?.graph) {
+      try {
+        const res = await fetch(new URL(a.graph, this.baseUrl).href + (this.project.cacheBust ? `?v=${Date.now()}` : ''));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        ctrl = new AnimController(mixer, clips, await res.json(), { log: (l, m) => this.log(l, m), src: a.graph });
+        this.controllers.push(ctrl);
+      } catch (e) { this.log('error', `Could not load anim graph "${a.graph}" for ${obj.name}: ${e.message}`); }
+    }
     const anim = obj.userData.anim = {
       clips: clips.map((c) => c.name),
+      controller: ctrl,
+      set: (k, v) => ctrl?.set(k, v),
+      get: (k) => ctrl?.get(k),
+      trigger: (k) => ctrl?.trigger(k),
+      has: (k) => !!ctrl?.has(k),
       play(name, { fade = 0.2, loop = true, speed = 1 } = {}) {
+        if (ctrl && ctrl.goto(name, fade)) return ctrl.current?.actions[0]?.action || null;
         const clip = THREE.AnimationClip.findByName(clips, name) || clips.find((c) => c.name.toLowerCase().includes(String(name).toLowerCase()));
         if (!clip) return null;
         const action = mixer.clipAction(clip);
@@ -548,9 +605,9 @@ export class GameRuntime {
         return action;
       },
       stop() { mixer.stopAllAction(); current = null; },
-      get current() { return current?.getClip().name || null; },
+      get current() { return ctrl ? ctrl.stateName : (current?.getClip().name || null); },
     };
-    const a = obj.userData.def.animation;
+    if (ctrl) return;
     if (a?.autoplay !== false) anim.play(a?.clip || clips[0].name, { loop: a?.loop !== false });
   }
 
@@ -677,7 +734,8 @@ export class GameRuntime {
         const obj = await buildObject(def, { baseUrl: rt.baseUrl, log: (l, m) => rt.log(l, m) });
         rt.scene.add(obj);
         rt.objects.set(def.id, obj);
-        rt._setupAnimation(obj);
+        await rt._setupAnimation(obj);
+        if (obj.userData.vfx) rt.vfx.push(obj.userData.vfx);
         if (rt.world && def.physics?.body && def.physics.body !== 'none') rt._addBody(obj, def);
         else if (!rt.world && def.physics?.body && def.physics.body !== 'none') { rt.sceneJson.objects.push(def); await rt._setupPhysics(); }
         const before = rt.scripts.length;
@@ -691,6 +749,7 @@ export class GameRuntime {
         const rb = obj.userData.rb;
         if (rb && rt.world) { rt.colliderOwner.delete(rb.collider.handle); rt.world.removeRigidBody(rb.body); rt.bodies = rt.bodies.filter((b) => b.obj !== obj); }
         rt.scripts = rt.scripts.filter((s) => s.obj !== obj);
+        obj.traverse((o) => { if (o.userData.vfx) { o.userData.vfx.dispose(); rt.vfx = rt.vfx.filter((v) => v !== o.userData.vfx); } });
         obj.removeFromParent();
         rt.objects.delete(obj.userData.blacksharkId);
       },
@@ -700,6 +759,24 @@ export class GameRuntime {
         const hit = rt.world.castRay(ray, maxDist, true);
         if (!hit) return null;
         return { object: rt.colliderOwner.get(hit.collider.handle) || null, distance: hit.timeOfImpact ?? hit.toi };
+      },
+      // Spawn a particle effect. Non-looping effects remove themselves when done. Returns the VFXSystem.
+      async vfx(src, { position, parent, loop } = {}) {
+        if (!src) return null;
+        try {
+          const json = await loadVfx(src, rt.baseUrl);
+          const sys = new VFXSystem(loop === undefined ? json : { ...json, loop }, { baseUrl: rt.baseUrl });
+          if (parent?.isObject3D) parent.add(sys.object);
+          else { rt.scene.add(sys.object); if (position) sys.object.position.copy(position.isVector3 ? position : new THREE.Vector3(...position)); }
+          sys.autoDispose = !sys.loop;
+          sys.play(); rt.vfx.push(sys);
+          return sys;
+        } catch (e) { rt.log('error', `Could not spawn effect ${src}: ${e.message}`); return null; }
+      },
+      // Custom events: every script / graph with onEvent(name, data) gets it (or only target's scripts).
+      sendEvent(name, data, target) {
+        const list = target ? (target.userData?.scripts || []) : [...rt.scripts];
+        for (const s of list) rt._call(s, 'onEvent', name, data);
       },
       sound(src, { volume = 1, loop = false } = {}) {
         const a = new Audio(new URL(src, rt.baseUrl).href); a.volume = volume; a.loop = loop; a.play().catch(() => {}); return a;

@@ -41,6 +41,11 @@ async function mcpTest() {
   const shot = await call('screenshot');
   results.push(`mcp screenshot: ${shot.content[0].type} ${Math.round((shot.content[0].data || '').length / 1024)} KB`);
   await call('stop');
+  for (const kind of ['visual-script', 'behaviour-tree', 'anim-graph', 'vfx']) {
+    const schema = JSON.parse((await call('get_graph_schema', { kind })).content[0].text);
+    results.push(`mcp get_graph_schema ${kind}: ${schema.nodes ? schema.nodes.length + ' node types' : Object.keys(schema.emitterDefaults || {}).length + ' emitter fields'}, example ok=${!!schema.example}`);
+    if (!schema.example) failed = true;
+  }
   await call('save_scene');
   await client.close();
 }
@@ -59,6 +64,13 @@ child.stdout.on('data', (d) => {
     if (/SELFTEST|\[main\]|error/i.test(line)) console.log(line);
     if (line.includes('SELFTEST FAIL')) failed = true;
     if (/SELFTEST errors=(\d+)/.test(line) && RegExp.$1 !== '0') failed = true;
+    const check = (re, bad, label) => { const m = line.match(re); if (m && bad(m)) { failed = true; console.log('  ^ FAILED CHECK: ' + label); } };
+    check(/SELFTEST editor (\w+) opened \S+ \w+=(\S+)/, (m) => !(+m[2] > 0), 'editor window shows content');
+    check(/spinnerYaw=(\S+) printed=(\w+)/, (m) => !(Math.abs(+m[1]) > 1) || m[2] !== 'true', 'visual script runs');
+    check(/distanceToPlayer=(\S+)/, (m) => !(+m[1] >= 0 && +m[1] < 3.5), 'AI enemy chases the player');
+    check(/vfx (?:playing|edit-preview) particles=(\S+)/, (m) => !(+m[1] > 0), 'VFX emits particles');
+    check(/bt live statuses=(\S+)/, (m) => m[1] === 'none', 'behaviour tree editor shows live status');
+    check(/game\.vfx spawned=(\w+)/, (m) => m[1] !== 'true', 'game.vfx spawns effects');
     if (line.includes('WAITING_FOR_MCP_TEST')) {
       mcpTest().catch((e) => { failed = true; results.push('MCP FAIL ' + e.message); })
         .finally(() => { fs.mkdirSync(path.join(dir, '.blackshark'), { recursive: true }); fs.writeFileSync(path.join(dir, '.blackshark', 'mcp-test-done'), '1'); });

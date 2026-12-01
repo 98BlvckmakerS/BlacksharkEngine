@@ -11,6 +11,8 @@ const { buildWeb, preview, MIME } = require('./lib/build');
 const templates = require('./lib/templates');
 
 const ENGINE_ROOT = path.join(__dirname, '..');
+// Same settings folder whether run from source (name "blackshark-engine") or installed ("BlackShark Engine").
+app.setPath('userData', path.join(app.getPath('appData'), 'blackshark-engine'));
 const SELFTEST = (process.argv.find((a) => a.startsWith('--selftest=')) || '').split('=').slice(1).join('=') || null;
 
 protocol.registerSchemesAsPrivileged([{

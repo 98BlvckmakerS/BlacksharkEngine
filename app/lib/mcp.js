@@ -8,14 +8,14 @@ const { z } = require('zod');
 
 const vec3 = z.array(z.number()).length(3);
 const objectSpec = {
-  type: z.enum(['box', 'sphere', 'cylinder', 'capsule', 'cone', 'plane', 'model', 'light', 'camera', 'empty']).describe('Object type'),
+  type: z.enum(['box', 'sphere', 'cylinder', 'capsule', 'cone', 'plane', 'model', 'light', 'camera', 'empty', 'vfx']).describe('Object type (vfx = particle effect, props.effect = "assets/vfx/x.vfx.json")'),
   name: z.string().optional(),
   parent: z.string().nullable().optional().describe('Parent object id'),
   position: vec3.optional(), rotation: vec3.optional().describe('Degrees'), scale: vec3.optional(),
   props: z.record(z.string(), z.any()).optional().describe('Type props, e.g. {color:"#ff0000", toon:true, outline:true} or {model:"assets/models/x.glb"} or light {kind:"point", intensity:2}'),
   physics: z.record(z.string(), z.any()).optional().describe('{body:"none|static|dynamic|kinematic", shape:"auto|box|sphere|capsule|cylinder", mass, friction, restitution, sensor, lockRotation}'),
-  scripts: z.array(z.object({ src: z.string(), params: z.record(z.string(), z.any()).optional() })).optional().describe('e.g. [{src:"scripts/player.js", params:{speed:6}}]'),
-  animation: z.record(z.string(), z.any()).optional().describe('Models: {clip:"Run", autoplay:true, loop:true}'),
+  scripts: z.array(z.object({ src: z.string(), params: z.record(z.string(), z.any()).optional() })).optional().describe('e.g. [{src:"scripts/player.js", params:{speed:6}}]; also visual scripts (scripts/x.vs.json) and AI behaviour trees (scripts/x.bt.json)'),
+  animation: z.record(z.string(), z.any()).optional().describe('Models: {clip:"Run", autoplay:true, loop:true} or {graph:"assets/anim/hero.anim.json"} for a state machine'),
 };
 
 const text = (v) => ({ content: [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }] });
@@ -63,6 +63,10 @@ function buildServer(api) {
     async () => ({ content: [{ type: 'image', data: await api.screenshot(), mimeType: 'image/png' }] }));
   tool('wait', 'Wait a number of seconds (max 20), e.g. to let the game run before a screenshot.',
     { seconds: z.number() }, async (a) => { await new Promise((r) => setTimeout(r, Math.min(a.seconds, 20) * 1000)); return text('ok'); });
+  tool('get_graph_schema', 'Node catalogue and file format for BlackShark graph assets, so you can write them as JSON files: "visual-script" (*.vs.json, attach like a script), "behaviour-tree" (*.bt.json, AI, attach like a script), "anim-graph" (*.anim.json, set animation.graph on a model), "vfx" (*.vfx.json, used by type "vfx" objects via props.effect). Includes a working example of each.',
+    { kind: z.enum(['visual-script', 'behaviour-tree', 'anim-graph', 'vfx']) }, async (a) => text(await api.editor('graphSchema', a)));
+  tool('open_asset_editor', 'Open a visual script, behaviour tree, anim graph or VFX file in its editor window so the user can see it.',
+    { path: z.string() }, async (a) => text(await api.editor('openAssetEditor', a)));
   tool('build_web', 'Export the game as a static web build in build/web (ready for Render / itch.io).', {},
     async () => text(await api.buildWeb()));
   return server;

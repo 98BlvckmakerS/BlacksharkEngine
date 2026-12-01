@@ -1,12 +1,16 @@
 {
   "name": "blackshark-engine",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "BlackShark Engine: a desktop game engine and editor for browser games, with built-in Claude and git.",
+  "author": "BlvckDev",
+  "homepage": "https://github.com/98BlvckmakerS/blacksharkengine",
   "main": "app/main.js",
   "type": "commonjs",
   "scripts": {
     "start": "electron .",
-    "test": "node tools/smoke-test.js"
+    "test": "node tools/runtime-test.mjs && node tools/smoke-test.js",
+    "dist": "electron-builder --win nsis",
+    "dist:dir": "electron-builder --win dir"
   },
   "license": "UNLICENSED",
   "private": true,
@@ -17,6 +21,40 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "electron": "^45.5.0"
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.blvckdev.blackshark-engine",
+    "productName": "BlackShark Engine",
+    "copyright": "BlvckDev",
+    "asar": false,
+    "directories": { "output": "dist", "buildResources": "build-res" },
+    "files": [
+      "app/**/*",
+      "editor/**/*",
+      "runtime/**/*",
+      "docs/**/*",
+      "README.md",
+      "package.json",
+      "!**/*.map",
+      "!node_modules/three/examples/jsm/libs/{draco,basis,ammo}/**",
+      "!node_modules/three/src/**",
+      "!node_modules/@dimforge/rapier3d-compat/*.d.ts"
+    ],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build-res/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "BlackShark Engine",
+      "artifactName": "BlackShark-Engine-Setup-${version}.${ext}",
+      "uninstallDisplayName": "BlackShark Engine"
+    }
   }
 }

@@ -1,10 +1,13 @@
 // Inspector: edit the selected object (or scene settings when nothing is selected).
 import { state, on, el, call, getObject, updateObject, updateSettings, deleteObject, duplicateObject, log } from './state.js';
 import { PRIMITIVES } from '/runtime/engine.js';
+import { createAsset, openAssetEditor, isScriptLike, VFX_PRESET_NAMES } from './assets.js';
 
 let viewport;
 let scriptFiles = [];
 let modelFiles = [];
+let animGraphFiles = [];
+let vfxFiles = [];
 
 export function initInspector(vp) {
   viewport = vp;
@@ -14,7 +17,9 @@ export function initInspector(vp) {
   const refreshFiles = async () => {
     if (!state.project) return;
     const files = await call('project:list', '.').catch(() => []);
-    scriptFiles = files.filter((f) => f.path.startsWith('scripts/') && f.path.endsWith('.js')).map((f) => f.path);
+    scriptFiles = files.filter((f) => isScriptLike(f.path)).map((f) => f.path);
+    animGraphFiles = files.filter((f) => /\.anim\.json$/i.test(f.path)).map((f) => f.path);
+    vfxFiles = files.filter((f) => /\.vfx\.json$/i.test(f.path)).map((f) => f.path);
     modelFiles = files.filter((f) => /\.(glb|gltf|fbx|obj)$/i.test(f.path)).map((f) => f.path);
   };
 
@@ -142,13 +147,22 @@ function objectPanel(def) {
       el('button', { class: 'small danger', onclick: () => up({ props: { animationFiles: extra.filter((x) => x !== f) } }) }, '✕')));
     const addAnim = select('', [['', '+ Add animations from file…'], ...modelFiles.filter((f) => f !== p.model && !extra.includes(f))],
       (v) => { if (v) up({ props: { animationFiles: [...extra, v] } }); });
+    const graphRow = field('Anim graph', el('div', { class: 'row-gap' },
+      select(a.graph || '', [['', '(none: play one clip)'], ...animGraphFiles], (v) => up({ animation: { graph: v || null } })),
+      a.graph ? el('button', { class: 'small', onclick: () => openAssetEditor(a.graph) }, 'Edit')
+        : el('button', { class: 'small', title: 'Create an anim graph from this model\'s clips', onclick: async () => {
+          const path = await createAsset('animGraph', (def.name || 'character').toLowerCase(), { clips });
+          up({ animation: { graph: path } }); openAssetEditor(path);
+        } }, 'New')));
     frag.append(section('Animation', [
-      ...(clips.length ? [
+      ...(clips.length ? [graphRow, ...(a.graph ? [el('div', { class: 'muted' }, 'The anim graph decides which clip plays. Scripts: this.anim.set("speed", 3), this.anim.trigger("jump").')] : [])] : []),
+      ...(clips.length && !a.graph ? [
         field('Clip', select(a.clip || clips[0], clips, (v) => up({ animation: { clip: v } }))),
         field('Autoplay', check(a.autoplay !== false, (v) => up({ animation: { autoplay: v } }))),
         field('Loop', check(a.loop !== false, (v) => up({ animation: { loop: v } }))),
         el('div', { class: 'muted' }, `${clips.length} clip(s). Scripts can switch with this.anim.play('Name').`),
-      ] : [el('div', { class: 'muted' }, p.model ? 'This model has no animations of its own.' : 'Choose a model first.')]),
+      ] : []),
+      ...(!clips.length ? [el('div', { class: 'muted' }, p.model ? 'This model has no animations of its own.' : 'Choose a model first.')] : []),
       ...extraRows,
       ...(p.model ? [addAnim, el('div', { class: 'muted' }, 'Use animation-only FBX files (e.g. Mixamo “without skin”) made for the same skeleton.')] : []),
     ]));
@@ -156,6 +170,21 @@ function objectPanel(def) {
     if (Object.keys(mats).length) {
       frag.append(section('Materials', Object.entries(mats).map(([name, m]) => field(name, el('span', { class: 'muted', title: m.map || '' }, m.map ? m.map.split('/').pop() : (m.color || ''))))));
     }
+  }
+
+  if (def.type === 'vfx') {
+    frag.append(section('Effect', [
+      field('Effect file', select(p.effect || '', [['', '(choose an effect)'], ...vfxFiles], (v) => up({ props: { effect: v } }))),
+      field('Play on start', check(p.autoplay !== false, (v) => up({ props: { autoplay: v } }))),
+      el('div', { class: 'row-gap' },
+        p.effect ? el('button', { class: 'small', onclick: () => openAssetEditor(p.effect) }, 'Open in VFX maker') : '',
+        el('button', { class: 'small', onclick: async () => {
+          const preset = VFX_PRESET_NAMES.includes(def.name?.toLowerCase()) ? def.name.toLowerCase() : 'fire';
+          const path = await createAsset('vfx', def.name || 'effect', { preset });
+          up({ props: { effect: path } }); openAssetEditor(path);
+        } }, 'New effect')),
+      el('div', { class: 'muted' }, 'Scale the object to scale the effect. Scripts: this.object.userData.vfx.restart() / stop(), or game.vfx(path, { position }).'),
+    ]));
   }
 
   if (def.type === 'light') {
@@ -205,17 +234,29 @@ function objectPanel(def) {
         up({ scripts: next });
       } catch { log('error', `Script params for ${s.src} are not valid JSON`); ta.style.borderColor = 'var(--red)'; }
     });
+    const kind = /\.vs\.json$/i.test(s.src) ? ' · visual script' : /\.bt\.json$/i.test(s.src) ? ' · behaviour tree' : '';
     return el('div', { class: 'script-item' },
-      el('div', { class: 'row-gap' }, el('b', {}, s.src.replace('scripts/', '')),
+      el('div', { class: 'row-gap' }, el('b', {}, s.src.replace('scripts/', ''), el('span', { class: 'muted' }, kind)),
         el('div', { class: 'row-gap' },
-          el('button', { class: 'small', onclick: () => import('./code-editor.js').then((m) => m.openCode(s.src)) }, 'Edit'),
+          el('button', { class: 'small', onclick: () => openAssetEditor(s.src) }, 'Edit'),
           el('button', { class: 'small danger', onclick: () => up({ scripts: scripts.filter((_, j) => j !== idx) }) }, '✕'))),
       el('span', { class: 'muted' }, 'Params (JSON, overrides the script defaults)'), ta);
   });
-  const addSel = select('', [['', '+ Attach script…'], ...scriptFiles.filter((f) => !scripts.some((s) => s.src === f))], (v) => {
+  const addSel = select('', [['', '+ Attach script, visual script or AI…'], ...scriptFiles.filter((f) => !scripts.some((s) => s.src === f))], (v) => {
     if (v) up({ scripts: [...scripts, { src: v, params: {} }] });
   });
-  frag.append(section('Scripts', [...list, addSel]));
+  const quick = el('div', { class: 'row-gap' },
+    el('button', { class: 'small', title: 'New node graph attached to this object', onclick: async () => {
+      const path = await createAsset('visualScript', (def.name || 'object').toLowerCase());
+      up({ scripts: [...scripts, { src: path, params: {} }] }); openAssetEditor(path);
+    } }, '+ New visual script'),
+    el('button', { class: 'small', title: 'New AI behaviour tree attached to this object', onclick: async () => {
+      const path = await createAsset('behaviourTree', (def.name || 'enemy').toLowerCase() + '-ai');
+      const patch = { scripts: [...scripts, { src: path, params: {} }] };
+      if (!def.physics?.body || def.physics.body === 'none') patch.physics = { body: 'dynamic', lockRotation: true, shape: 'capsule' };
+      up(patch); openAssetEditor(path);
+    } }, '+ New AI'));
+  frag.append(section('Scripts', [...list, addSel, quick]));
   return frag;
 }
 

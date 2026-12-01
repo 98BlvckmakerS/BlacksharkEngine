@@ -30,6 +30,10 @@ How to work here:
 - To check your work: play (starts Play mode), wait, get_console (errors and logs), screenshot, stop.
   Always stop Play mode when you are done testing.
 - Models can be FBX, glTF/GLB or OBJ (assets/models, assets/unity/..., assets/unreal/...). Use import_asset for files outside the project, including Unity .unitypackage and Unreal .uasset (they get converted). Extra animation files go in props.animationFiles; per-material textures in props.materials.
+- No-code tools are JSON files you can write too (call get_graph_schema first for the node list and an example):
+  visual scripts scripts/*.vs.json and AI behaviour trees scripts/*.bt.json attach like scripts;
+  anim graphs assets/anim/*.anim.json go on a model as animation.graph; particle effects assets/vfx/*.vfx.json
+  are used by "vfx" objects (props.effect) or game.vfx(path, { position }). After writing one, open_asset_editor shows it to the user.
 - Keep the user's style: toon shading and ink outlines are props.toon / props.outline.
 - Rotations are degrees, y is up, units are metres.
 - The editor makes a git checkpoint before your task and commits your changes after, so the user can undo you in one click.

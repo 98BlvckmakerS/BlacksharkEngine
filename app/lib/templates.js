@@ -9,13 +9,21 @@ A script is an ES module whose default export is an object (or class) with any o
   onCollision(other) / onCollisionEnd(other)
   onTriggerEnter(other) / onTriggerExit(other)   // physics.sensor = true objects
   onDestroy()
+  onEvent(name, data)           // from game.sendEvent or a visual script / behaviour tree "Send Event"
+No-code assets (edit them in the editor, or as JSON; see docs/FORMAT.md in the engine):
+  scripts/*.vs.json             visual scripts (node graphs), attached like scripts
+  scripts/*.bt.json             AI behaviour trees, attached like scripts (blackboard: this.object.userData.blackboard)
+  assets/anim/*.anim.json       anim graphs: a model's animation.graph
+  assets/vfx/*.vfx.json         particle effects: objects of type "vfx" (props.effect) or game.vfx()
 Inside a script:
   this.object      the Three.js Object3D (position, rotation, scale, visible, children)
   this.rb          physics body helper (velocity, setVelocity, impulse, force, teleport) or null
-  this.anim        animation helper for models (play('Run', { fade, loop, speed }), stop(), clips)
+  this.anim        animation helper for models (play('Run', { fade, loop, speed }), stop(), clips;
+                   with an anim graph: set('speed', 3), trigger('jump'), get(name), current = state name)
   this.game        engine API: input, time, camera, scene, find(name), findAll(name), byId(id),
                    spawn(type, patch), destroy(obj), raycast(origin, dir, max), sound(src, opts),
                    ui.text(id, text, { x, y, size, color, center }), ui.remove(id), loadScene(path),
+                   vfx(path, { position, parent }) (particle effect), sendEvent(name, data, target?) (calls onEvent(name, data)),
                    vars (shared state between scripts), log(...), THREE
   this.game.input  held('W'), pressed('Space'), released('E'), axis('A', 'D'),
                    mouse { x, y, dx, dy }, mouseHeld(0), clicked(0)`;

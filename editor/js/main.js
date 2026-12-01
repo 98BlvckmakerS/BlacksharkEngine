@@ -8,6 +8,7 @@ import { initGit } from './git-panel.js';
 import { initClaude } from './claude-panel.js';
 import { initBridge } from './bridge.js';
 import './code-editor.js';
+import { initGraphEditors } from './graph-editors.js';
 
 const $ = (id) => document.getElementById(id);
 let viewport, bridge, claude, info;
@@ -92,6 +93,7 @@ function setupToolbar() {
     try { await saveScene(); await call('build:web'); const url = await call('build:preview'); log('info', 'Preview running at ' + url); }
     catch (e) { toast(e.message, true); }
   });
+  $('tb-manual').addEventListener('click', () => call('shell:open', 'https://github.com/98BlvckmakerS/blacksharkengine/blob/main/docs/MANUAL.md'));
   on('dirty', (d) => $('tb-scene').classList.toggle('dirty', d));
   on('sceneOpened', (p) => { $('tb-scene').textContent = '/ ' + p.replace('scenes/', ''); });
   on('playState', (p) => { const b = $('tb-play'); b.textContent = p ? '■ Stop' : '▶ Play'; b.classList.toggle('stop', p); });
@@ -122,6 +124,7 @@ async function togglePlay() {
 function setupShortcuts() {
   window.addEventListener('keydown', (e) => {
     if (!state.scene) return;
+    if (document.querySelector('.modal:not(.hidden)')) return; // an editor window has the keyboard
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
     const ctrl = e.ctrlKey || e.metaKey;
     if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); saveScene().then(() => toast('Saved')); return; }
@@ -198,13 +201,55 @@ async function selftest(dir) {
       await new Promise((r) => setTimeout(r, 700));
       await call('app:screenshotToFile', `${shotDir}selftest-models.png`);
     }
+    // ---------- no-code tools: visual script, AI behaviour tree, VFX, anim graph ----------
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const { createAsset, openAssetEditor } = await import('./assets.js');
+    const vsPath = await createAsset('visualScript', 'selftest-spin');
+    const btPath = await createAsset('behaviourTree', 'selftest-enemy');
+    const fxPath = await createAsset('vfx', 'selftest-fire', { preset: 'fire' });
+    const agPath = await createAsset('animGraph', 'selftest-anim', { clips: ['Idle', 'Walk', 'Run', 'Jump'] });
+    for (const [path, shot] of [[vsPath, 'vs'], [btPath, 'bt'], [agPath, 'anim'], [fxPath, 'vfx']]) {
+      const ed = await openAssetEditor(path);
+      await wait(900);
+      await call('app:screenshotToFile', `${shotDir}selftest-editor-${shot}.png`);
+      const nodes = ed?.canvas ? ed.canvas.nodeEls.size : ed?.sys?.alive;
+      ed?.close();
+      await out(`editor ${shot} opened ${path} ${ed?.canvas ? 'nodes' : 'particles'}=${nodes}`);
+    }
+    const player = state.scene.objects.find((o) => o.name === 'Player');
+    const pp = player?.transform.position || [0, 1, 0];
+    await bridge.addObject({ type: 'box', name: 'VS Spinner', position: [-3, 1, -2], props: { color: '#5aa9e6', toon: true, outline: true }, scripts: [{ src: vsPath, params: { speed: 180 } }] });
+    await bridge.addObject({ type: 'capsule', name: 'AI Enemy', position: [pp[0] + 5, 1, pp[2]], physics: { body: 'dynamic', lockRotation: true, shape: 'capsule' }, props: { color: '#e5534b', toon: true, outline: true }, scripts: [{ src: btPath, params: {} }] });
+    await bridge.addObject({ type: 'vfx', name: 'Campfire', position: [3, 0.1, -2], props: { effect: fxPath, autoplay: true } });
+    await viewport.whenSynced();
+    await wait(600);
+    const editFx = [...viewport.objects.values()].find((o) => o.userData.vfx)?.userData.vfx;
+    await out(`vfx edit-preview particles=${editFx?.alive ?? 'missing'}`);
+
     await bridge.addObject({ type: 'sphere', name: 'Test Ball', position: [1, 4, 1], physics: { body: 'dynamic' }, props: { color: '#ff3355', toon: true, outline: true } });
     viewport.focus(state.scene.objects.at(-1).id);
     await saveScene();
     await viewport.play();
-    await new Promise((r) => setTimeout(r, 2500));
-    const ball = viewport.runtime?.game.find('Test Ball');
+    await wait(1500);
+    { // live behaviour tree view while playing
+      const ed = await openAssetEditor(btPath);
+      await wait(700);
+      const statuses = [...(ed?.canvas.nodeEls.values() || [])].map((e) => e.dataset.status).filter(Boolean);
+      await call('app:screenshotToFile', `${shotDir}selftest-bt-live.png`);
+      ed?.close();
+      await out(`bt live statuses=${statuses.join(',') || 'none'}`);
+    }
+    await wait(1000);
+    const g = viewport.runtime?.game;
+    const ball = g?.find('Test Ball');
     await out(`playing=${state.playing} ballY=${ball ? ball.position.y.toFixed(2) : 'missing'} scripts=${viewport.runtime?.scripts.length}`);
+    const spinner = g?.find('VS Spinner'), enemy = g?.find('AI Enemy'), pl = g?.find('Player');
+    const dist = enemy && pl ? enemy.position.distanceTo(pl.position) : -1;
+    await out(`visual script spinnerYaw=${spinner ? (spinner.rotation.y * 180 / Math.PI).toFixed(0) : 'missing'} printed=${state.logs.some((l) => l.msg.includes('Hello from a visual script!'))}`);
+    await out(`ai enemy distanceToPlayer=${dist.toFixed(2)} (started 5.00)`);
+    await out(`vfx playing particles=${viewport.runtime?.vfx.reduce((n, v) => n + v.alive, 0)}`);
+    const fxSys = await g?.vfx('assets/vfx/selftest-fire.vfx.json', { position: [0, 2, 0] });
+    await out(`game.vfx spawned=${!!fxSys}`);
     await call('app:screenshotToFile', `${shotDir}selftest-play.png`);
     viewport.stop();
     const errors = state.logs.filter((l) => l.level === 'error');
@@ -224,6 +269,7 @@ async function boot() {
   initHierarchy();
   initInspector(viewport);
   initAssets(viewport);
+  initGraphEditors(viewport);
   initConsole();
   initGit();
   claude = initClaude();

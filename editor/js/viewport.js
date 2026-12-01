@@ -3,9 +3,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { buildObject, applyTransform, applySceneSettings, readTransform, GameRuntime, loadGLTF, clearModelCache } from '/runtime/engine.js';
+import { clearVfxCache } from '/runtime/vfx.js';
 import { state, on, emit, log, getObject, selectObject, updateObject, pushUndo, markDirty, addObject } from './state.js';
 
-const ICONS = { light: 0xffd23f, camera: 0x5aa9e6, empty: 0xbbbbbb, model: 0xff66cc };
+const ICONS = { light: 0xffd23f, camera: 0x5aa9e6, empty: 0xbbbbbb, model: 0xff66cc, vfx: 0xff8a3d };
 
 export class Viewport {
   constructor() {
@@ -81,6 +82,13 @@ export class Viewport {
     if (state.playing) return;
     const dt = this.clock.getDelta();
     for (const m of this.mixers.values()) m.update(dt);
+    // preview particle effects while editing
+    for (const o of this.objects.values()) {
+      const v = o.userData.vfx;
+      if (!v) continue;
+      v.update(dt);
+      if (v.finished) { v._wait = (v._wait || 0) + dt; if (v._wait > 0.8) { v._wait = 0; v.restart(); } }
+    }
     this.orbit.update();
     if (this.selBox.visible && this.selected) this.selBox.setFromObject(this.selected);
     this.renderer.render(this.scene, this.camera);
@@ -141,9 +149,9 @@ export class Viewport {
   // Editor-only helpers: icons for lights/cameras/empties, model preview animation.
   _decorate(obj, def) {
     const color = ICONS[def.type];
-    if (def.type === 'light' || def.type === 'camera' || def.type === 'empty' || (def.type === 'model' && !def.props?.model)) {
+    if (def.type === 'light' || def.type === 'camera' || def.type === 'empty' || def.type === 'vfx' || (def.type === 'model' && !def.props?.model)) {
       const geo = def.type === 'camera' ? new THREE.ConeGeometry(0.25, 0.5, 4).rotateX(-Math.PI / 2)
-        : def.type === 'light' ? new THREE.OctahedronGeometry(0.28) : new THREE.BoxGeometry(0.3, 0.3, 0.3);
+        : def.type === 'light' ? new THREE.OctahedronGeometry(0.28) : def.type === 'vfx' ? new THREE.IcosahedronGeometry(0.22, 0) : new THREE.BoxGeometry(0.3, 0.3, 0.3);
       const icon = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, wireframe: def.type !== 'light' }));
       icon.userData.editorIcon = true;
       obj.add(icon);
@@ -188,7 +196,7 @@ export class Viewport {
     const hits = this.raycaster.intersectObjects([...this.root.children], true);
     for (const h of hits) {
       let o = h.object;
-      if (o.userData.outline) continue;
+      if (o.userData.outline || (o.isPoints && o.userData.vfxInternal)) continue;
       while (o && !o.userData.blacksharkId) o = o.parent;
       if (o) return { id: o.userData.blacksharkId, point: h.point };
     }
@@ -242,7 +250,17 @@ export class Viewport {
       const d = await this.modelDefaults(path);
       addObject('model', { name, props: { model: path, ...d.props }, transform: { position: pos, scale: d.scale } });
       log('info', `Added model ${path}`);
-    } else if (/\.js$/i.test(path)) {
+    } else if (/\.vfx\.json$/i.test(path)) {
+      addObject('vfx', { name: path.split('/').pop().replace(/\.vfx\.json$/i, ''), props: { effect: path, autoplay: true }, transform: { position: pos } });
+      log('info', `Added effect ${path}`);
+    } else if (/\.anim\.json$/i.test(path)) {
+      const hit = this.pick(e);
+      const def = hit && getObject(hit.id);
+      if (!def || def.type !== 'model') return log('warn', 'Drop an anim graph onto a model to use it.');
+      updateObject(def.id, { animation: { graph: path } });
+      selectObject(def.id);
+      log('info', `${def.name} now uses anim graph ${path}`);
+    } else if (/\.(js|vs\.json|bt\.json)$/i.test(path)) {
       const hit = this.pick(e);
       if (!hit) return log('warn', 'Drop a script onto an object to attach it.');
       const def = getObject(hit.id);
@@ -302,6 +320,8 @@ export class Viewport {
     } catch { /* no sidecar */ }
     return out;
   }
+
+  reloadVfx() { clearVfxCache(); for (const [id] of this.keys) if (getObject(id)?.type === 'vfx') this.keys.set(id, ''); this.requestSync(); }
 
   reloadModel(path) { clearModelCache(new URL(path, 'blackshark://project/').href); for (const id of this.keys.keys()) this.keys.set(id, ''); this.requestSync(); }
 

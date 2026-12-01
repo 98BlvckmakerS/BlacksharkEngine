@@ -2,7 +2,7 @@
 import { state, on, el, childrenOf, selectObject, setParent, updateObject, addObject, getObject } from './state.js';
 import { OBJECT_TYPES } from '/runtime/engine.js';
 
-const ICON = { box: '■', sphere: '●', cylinder: '▮', capsule: '⬮', cone: '▲', plane: '▭', model: '◆', light: '☀', camera: '🎥', empty: '○' };
+const ICON = { box: '■', sphere: '●', cylinder: '▮', capsule: '⬮', cone: '▲', plane: '▭', model: '◆', light: '☀', camera: '🎥', empty: '○', vfx: '✨' };
 
 export function initHierarchy() {
   const root = document.getElementById('hierarchy');
