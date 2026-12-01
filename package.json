@@ -38,9 +38,15 @@
       "README.md",
       "package.json",
       "!**/*.map",
-      "!node_modules/three/examples/jsm/libs/{draco,basis,ammo}/**",
       "!node_modules/three/src/**",
       "!node_modules/@dimforge/rapier3d-compat/*.d.ts"
+    ],
+    "extraResources": [
+      {
+        "from": "node_modules/three/examples/jsm",
+        "to": "app/node_modules/three/examples/jsm",
+        "filter": ["**/*", "!libs/draco/**", "!libs/basis/**", "!libs/ammo*", "!**/*.map"]
+      }
     ],
     "win": {
       "target": [{ "target": "nsis", "arch": ["x64"] }],

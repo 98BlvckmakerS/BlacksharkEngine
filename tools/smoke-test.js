@@ -50,7 +50,9 @@ async function mcpTest() {
   await client.close();
 }
 
-const child = spawn(electron, ['.', `--selftest=${dir}`], {
+// BLACKSHARK_EXE=<path to packaged exe> tests the built app instead of the source tree.
+const packaged = process.env.BLACKSHARK_EXE;
+const child = spawn(packaged || electron, packaged ? [`--selftest=${dir}`] : ['.', `--selftest=${dir}`], {
   cwd: path.join(__dirname, '..'),
   env: { ...process.env, BLACKSHARK_MCP_TEST: '1', BLACKSHARK_MCP_PORT: '0', ELECTRON_ENABLE_LOGGING: '1' },
 });
