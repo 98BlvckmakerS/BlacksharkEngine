@@ -8,14 +8,14 @@ const { z } = require('zod');
 
 const vec3 = z.array(z.number()).length(3);
 const objectSpec = {
-  type: z.enum(['box', 'sphere', 'cylinder', 'capsule', 'cone', 'plane', 'model', 'light', 'camera', 'empty', 'vfx']).describe('Object type (vfx = particle effect, props.effect = "assets/vfx/x.vfx.json")'),
+  type: z.enum(['sprite', 'box', 'sphere', 'cylinder', 'capsule', 'cone', 'torus', 'plane', 'model', 'light', 'camera', 'empty', 'vfx']).describe('Object type (sprite = 2D picture or coloured rect/circle; vfx = particle effect, props.effect = "assets/vfx/x.vfx.json")'),
   name: z.string().optional(),
   parent: z.string().nullable().optional().describe('Parent object id'),
   position: vec3.optional(), rotation: vec3.optional().describe('Degrees'), scale: vec3.optional(),
-  props: z.record(z.string(), z.any()).optional().describe('Type props, e.g. {color:"#ff0000", toon:true, outline:true} or {model:"assets/models/x.glb"} or light {kind:"point", intensity:2}'),
+  props: z.record(z.string(), z.any()).optional().describe('Type props, e.g. {color:"#ff0000", toon:true, outline:true} or {model:"assets/models/x.glb"} or light {kind:"point", intensity:2}. Sprite: {image:"assets/textures/hero.png", color, shape:"rect|circle", pixelsPerUnit:100, pixelArt, flipX, layer, opacity, columns, rows, frame, animations:{run:{frames:"0-5", fps:10, loop:true}}}. 2D camera: {projection:"orthographic", size:5}'),
   physics: z.record(z.string(), z.any()).optional().describe('{body:"none|static|dynamic|kinematic", shape:"auto|box|sphere|capsule|cylinder", mass, friction, restitution, sensor, lockRotation}'),
   scripts: z.array(z.object({ src: z.string(), params: z.record(z.string(), z.any()).optional() })).optional().describe('e.g. [{src:"scripts/player.js", params:{speed:6}}]; also visual scripts (scripts/x.vs.json) and AI behaviour trees (scripts/x.bt.json)'),
-  animation: z.record(z.string(), z.any()).optional().describe('Models: {clip:"Run", autoplay:true, loop:true} or {graph:"assets/anim/hero.anim.json"} for a state machine'),
+  animation: z.record(z.string(), z.any()).optional().describe('Models: {clip:"Run", autoplay:true, loop:true} or {graph:"assets/anim/hero.anim.json"} for a state machine. Sprites: {clip:"idle", autoplay:true} (a name from props.animations)'),
 };
 
 const text = (v) => ({ content: [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }] });
@@ -41,7 +41,7 @@ function buildServer(api) {
     async (a) => text(await api.editor('updateObject', a)));
   tool('delete_object', 'Delete an object (and its children).', { id: z.string() },
     async (a) => text(await api.editor('deleteObject', a)));
-  tool('update_scene_settings', 'Change scene settings: background, ambientColor, ambientIntensity, gravity, mainCamera (object id), fog, fogNear, fogFar.',
+  tool('update_scene_settings', 'Change scene settings: background, ambientColor, ambientIntensity, gravity, mainCamera (object id), fog, fogNear, fogFar; graphics { style: "toon"|"stylized"|"realistic", plus optional overrides: toneMapping (none/aces/agx/neutral), exposure, sky, sunElevation, sunAzimuth, environment (none/room/sky), envIntensity, bloom, bloomStrength, bloomThreshold, ao, antialias (msaa/smaa/fxaa/none), saturation, contrast, vignette, shadows (soft/hard/off), shadowSize, materials (as-is/standard) }; cameraShake { enabled, strength, onImpact, impactThreshold }. Nested objects merge; null resets a graphics field to the style preset.',
     { patch: z.record(z.string(), z.any()) }, async (a) => text(await api.editor('updateSettings', a)));
   tool('select_object', 'Select an object in the editor so the user sees it.', { id: z.string() },
     async (a) => text(await api.editor('select', a)));
@@ -67,6 +67,20 @@ function buildServer(api) {
     { kind: z.enum(['visual-script', 'behaviour-tree', 'anim-graph', 'vfx']) }, async (a) => text(await api.editor('graphSchema', a)));
   tool('open_asset_editor', 'Open a visual script, behaviour tree, anim graph or VFX file in its editor window so the user can see it.',
     { path: z.string() }, async (a) => text(await api.editor('openAssetEditor', a)));
+  tool('generate_image', 'Generate game art with the user\'s AI image provider (Gemini "Nano Banana" or fal) and save it as a PNG in the project. Use it for sprites, dialogue portraits, comic panels, backgrounds, items and tiles. Costs the user a little per image, so generate what the game needs, not variations. With place:true in a 2D scene it is also added as a sprite. Returns { path, width, height, sprite? }.',
+    {
+      prompt: z.string().describe('What to draw: subject, pose, mood, colours. Name the character and key look details for consistency.'),
+      name: z.string().optional().describe('File name without extension, e.g. "kuti-portrait-angry"'),
+      kind: z.enum(['sprite', 'portrait', 'background', 'panel', 'item', 'tile', 'free']).optional().describe('What the image is for (adds composition hints). Default free'),
+      style: z.enum(['comic', 'manga', 'ink-noir', 'pixel-art', 'cartoon', 'painted', 'visual-novel', 'none']).optional().describe('Art style preset. Default comic'),
+      aspect: z.enum(['square', 'portrait', 'tall', 'landscape', 'wide', 'banner']).optional().describe('Default square; backgrounds and panels usually wide'),
+      transparent: z.boolean().optional().describe('Cut the subject out (transparent background). Use for sprites, portraits and items'),
+      references: z.array(z.string()).optional().describe('Up to 4 project image paths to keep a character or style consistent (e.g. an earlier portrait)'),
+      folder: z.string().optional().describe('Project folder, default assets/textures/generated'),
+      place: z.boolean().optional().describe('Also add it to the open scene as a sprite'),
+      provider: z.enum(['gemini', 'fal']).optional().describe('Default: the provider chosen in the editor'),
+    },
+    async (a) => text(await api.editor('generateImage', a, 180000)));
   tool('build_web', 'Export the game as a static web build in build/web (ready for Render / itch.io).', {},
     async () => text(await api.buildWeb()));
   return server;

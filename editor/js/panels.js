@@ -10,12 +10,13 @@ const CATS = [
   ['scripts', 'Scripts', (p) => p.startsWith('scripts/') && p.endsWith('.js')],
   ['graphs', 'Graphs & AI', (p) => /\.(vs|bt|anim)\.json$/i.test(p)],
   ['vfx', 'VFX', (p) => /\.vfx\.json$/i.test(p)],
+  ['dialogue', 'Dialogue', (p) => /\.dialogue\.json$/i.test(p)],
   ['models', 'Models', (p) => /\.(glb|gltf|fbx|obj)$/i.test(p)],
   ['textures', 'Textures', (p) => /\.(png|jpe?g|webp|hdr|ktx2|tga|bmp)$/i.test(p)],
   ['audio', 'Audio', (p) => /\.(mp3|ogg|wav|m4a)$/i.test(p)],
   ['other', 'Project files', (p) => !/^(scenes|scripts|assets)\//.test(p)],
 ];
-const ICON = (p) => /\.scene\.json$/.test(p) ? '🗺' : /\.vs\.json$/.test(p) ? '🧩' : /\.bt\.json$/.test(p) ? '🧠' : /\.anim\.json$/.test(p) ? '🏃' : /\.vfx\.json$/.test(p) ? '✨' : p.endsWith('.js') ? '📜' : /\.(glb|gltf|fbx|obj)$/i.test(p) ? '🧊'
+const ICON = (p) => /\.scene\.json$/.test(p) ? '🗺' : /\.vs\.json$/.test(p) ? '🧩' : /\.bt\.json$/.test(p) ? '🧠' : /\.anim\.json$/.test(p) ? '🏃' : /\.vfx\.json$/.test(p) ? '✨' : /\.dialogue\.json$/.test(p) ? '💬' : p.endsWith('.js') ? '📜' : /\.(glb|gltf|fbx|obj)$/i.test(p) ? '🧊'
   : /\.(png|jpe?g|webp|tga|bmp)$/i.test(p) ? '🖼' : /\.(mp3|ogg|wav|m4a)$/i.test(p) ? '🔊' : /\.md$/.test(p) ? '📝' : '📄';
 
 export function initAssets(viewport) {
@@ -55,6 +56,7 @@ export function initAssets(viewport) {
     const bar = el('div', { class: 'bar' },
       el('button', { title: 'Models (FBX, glTF/GLB, OBJ), textures, audio, scripts, Unity .unitypackage, Unreal .uasset', onclick: () => runImport('project:import') }, 'Import…'),
       el('button', { title: 'A Unity project or its Assets folder', onclick: () => runImport('project:importFolder') }, 'Import Unity folder…'),
+      el('button', { title: 'Make sprites, portraits, comic panels and backgrounds with Gemini or fal', onclick: () => import('./imagegen.js').then((m) => m.openGenerateDialog()) }, '✨ Generate image…'),
       el('button', { class: 'primary', onclick: (e) => newMenu(e) }, '+ New ▾'),
       el('button', { onclick: () => call('project:reveal', '.') }, 'Show in Explorer'),
       el('span', { class: 'muted', style: 'margin-left:auto;align-self:center' }, 'Double-click to open · drag models / VFX into the scene · drag scripts, graphs and AI onto objects'));
@@ -78,6 +80,7 @@ export function initAssets(viewport) {
       { label: 'AI behaviour tree', act: 'behaviourTree', hint: 'Enemy / NPC brain: chase, patrol, wander, attack…' },
       { label: 'Anim graph (state machine)', act: 'animGraph', hint: 'Idle / walk / run / jump states for a model' },
       { label: 'VFX effect (particles)', act: 'vfx', hint: 'Fire, smoke, sparks, explosions, magic…' },
+      { label: 'Dialogue (comic / visual novel)', act: 'dialogue', hint: 'Speech bubbles, portraits, captions and choices' },
       { label: 'Scene', act: 'scene' },
     ];
     popupMenu(e, items, { search: false, title: 'Create', onPick: async (it) => {
@@ -87,7 +90,7 @@ export function initAssets(viewport) {
           const p = await call('project:newScript', name); await refresh(); emit('assetsChanged'); openCode(p); return;
         }
         if (it.act === 'scene') { const name = await promptText('New scene name', 'level-2'); if (!name) return; await newScene(name); refresh(); return; }
-        const defaults = { visualScript: 'my-graph', behaviourTree: 'enemy-ai', animGraph: 'character', vfx: 'fire' };
+        const defaults = { visualScript: 'my-graph', behaviourTree: 'enemy-ai', animGraph: 'character', vfx: 'fire', dialogue: 'intro' };
         let opts = {};
         if (it.act === 'vfx') {
           const preset = await promptText(`Start from preset (${VFX_PRESET_NAMES.join(', ')})`, 'fire'); if (!preset) return;
@@ -99,10 +102,11 @@ export function initAssets(viewport) {
           if (sel?.type === 'model') opts.clips = viewport.clips(sel.id);
         }
         const p = await createAsset(it.act, name, opts);
-        cat = it.act === 'vfx' ? 'vfx' : 'graphs';
+        cat = it.act === 'vfx' ? 'vfx' : it.act === 'dialogue' ? 'dialogue' : 'graphs';
         await refresh();
         log('info', `Created ${p}`);
-        openAssetEditor(p);
+        if (it.act === 'dialogue') { openCode(p); log('info', `Start it from a script: await this.game.dialogue('${p}')`); }
+        else openAssetEditor(p);
       } catch (err) { toast(err.message, true); }
     } });
   }

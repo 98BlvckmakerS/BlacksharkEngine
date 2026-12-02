@@ -34,8 +34,23 @@ How to work here:
   visual scripts scripts/*.vs.json and AI behaviour trees scripts/*.bt.json attach like scripts;
   anim graphs assets/anim/*.anim.json go on a model as animation.graph; particle effects assets/vfx/*.vfx.json
   are used by "vfx" objects (props.effect) or game.vfx(path, { position }). After writing one, open_asset_editor shows it to the user.
-- Keep the user's style: toon shading and ink outlines are props.toon / props.outline.
+  Ability VFX: effects also have "layers" (slash, ring, circle, beam, pillar, sphere, swirl, flash, lightning, trail, light, shake;
+  see docs/FORMAT.md). Presets work by name without a file: game.vfx('shockwave', { position }), game.vfx('beam', { position, lookAt }).
+- Keep the user's style: toon shading and ink outlines are props.toon / props.outline. The scene's overall look is
+  settings.graphics.style ("toon", "stylized", "realistic" for AAA: sky, PBR, AO, bloom) via update_scene_settings.
+- Input: read actions, not raw keys, so games work on keyboard, gamepad and touch: this.game.input.vector("Move"),
+  actionPressed("Jump"), action("Fire"). Actions live in project.json "input" (see docs/FORMAT.md); the user edits them in 🎮 Input.
+- Camera shake: this.game.shake(amount, duration) on hits, landings and explosions; settings.cameraShake toggles it.
 - Rotations are degrees, y is up, units are metres.
+- 2D projects (get_project_info shows mode "2d"): build with "sprite" objects on z = 0, an orthographic main camera
+  (props.projection "orthographic", props.size), and props.layer for draw order. Physics stays on the X/Y plane.
+  Images go in assets/textures (import_asset); sprite sheets use props.columns/rows + props.animations.
+- generate_image makes art with the user's AI image keys (Gemini or fal): sprites and portraits (transparent: true),
+  comic panels and backgrounds (aspect "wide"). Pass earlier images as references to keep a character consistent.
+  Each image costs the user money: make what the game needs. If it says there is no key, ask the user to add one
+  (Assets → Generate image → Keys…); never ask them to paste a key into the chat.
+- Comic / visual-novel dialogue: write assets/dialogue/*.dialogue.json (format in the engine's docs/FORMAT.md) and start
+  it from a script with await this.game.dialogue('assets/dialogue/intro.dialogue.json').
 - The editor makes a git checkpoint before your task and commits your changes after, so the user can undo you in one click.
 - When done, tell the user in a few plain sentences what you changed and how to try it.
 

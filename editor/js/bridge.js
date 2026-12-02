@@ -45,6 +45,12 @@ export function initBridge(viewport) {
       if (kind === 'anim-graph') { const m = await import('/runtime/anim-graph.js'); return { file: '*.anim.json (put in assets/anim/), used by a model with animation: { graph: path }', format: '{ format:"blackshark-anim-graph", version:1, params:[{name,type:"float|bool|trigger",value}], entry:stateId, states:[{id,name,x,y,clip,speed,loop} | {id,name,x,y,kind:"blend",param,clips:[{clip,at}],loop}], transitions:[{from:stateId|"any", to, fade, exitTime(0-1 or null), conditions:[{param, op, value}]}], any:{x,y} }', conditionOps: m.CONDITION_OPS, scriptApi: 'this.anim.set(name, value), this.anim.trigger(name), this.anim.get(name), this.anim.current (state name)', note: 'Use get_model_info for clip names.', example: m.emptyAnimGraph(['Idle', 'Walk', 'Run', 'Jump']) }; }
       const m = await import('/runtime/vfx.js'); return { file: '*.vfx.json (put in assets/vfx/), used by add_object type "vfx" with props.effect, or game.vfx(path, {position}) in scripts', ...m.describeVfx(), example: m.emptyVfx('fire') };
     },
+    async generateImage(a) {
+      const { generateImage } = await import('./imagegen.js');
+      const r = await generateImage(a);
+      if (r.sprite) await viewport.whenSynced();
+      return r;
+    },
     async openAssetEditor({ path }) { const { openAssetEditor } = await import('./assets.js'); await openAssetEditor(path); return { opened: path }; },
     async play() {
       if (!state.playing) await viewport.play();

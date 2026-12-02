@@ -2,7 +2,7 @@
 import { state, on, el, childrenOf, selectObject, setParent, updateObject, addObject, getObject } from './state.js';
 import { OBJECT_TYPES } from '/runtime/engine.js';
 
-const ICON = { box: '■', sphere: '●', cylinder: '▮', capsule: '⬮', cone: '▲', plane: '▭', model: '◆', light: '☀', camera: '🎥', empty: '○', vfx: '✨' };
+const ICON = { sprite: '🖼', box: '■', sphere: '●', cylinder: '▮', capsule: '⬮', cone: '▲', torus: '◯', plane: '▭', model: '◆', light: '☀', camera: '🎥', empty: '○', vfx: '✨' };
 
 export function initHierarchy() {
   const root = document.getElementById('hierarchy');
@@ -16,7 +16,13 @@ export function initHierarchy() {
 
   function add(type) {
     const parent = state.selection && getObject(state.selection)?.type === 'empty' ? state.selection : null;
-    addObject(type, parent ? { parent } : {});
+    const extra = parent ? { parent } : {};
+    if (state.project?.meta?.mode === '2d') {
+      // 2D: new objects sit on the z = 0 plane; cameras are orthographic
+      if (type === 'camera') extra.props = { projection: 'orthographic' };
+      else if (!['light'].includes(type)) extra.transform = { position: [0, type === 'plane' ? -3 : 0, 0], ...(type === 'plane' ? { rotation: [90, 0, 0], scale: [20, 1, 1] } : {}) };
+    }
+    addObject(type, extra);
   }
 
   let renaming = null;

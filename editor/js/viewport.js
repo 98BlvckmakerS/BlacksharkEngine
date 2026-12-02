@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { buildObject, applyTransform, applySceneSettings, readTransform, GameRuntime, loadGLTF, clearModelCache } from '/runtime/engine.js';
+import { buildObject, attachChild, applyTransform, applySceneSettings, readTransform, GameRuntime, loadGLTF, clearModelCache, fitCamera, Graphics } from '/runtime/engine.js';
 import { clearVfxCache } from '/runtime/vfx.js';
 import { state, on, emit, log, getObject, selectObject, updateObject, pushUndo, markDirty, addObject } from './state.js';
 
@@ -16,24 +16,36 @@ export class Viewport {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, preserveDrawingBuffer: true });
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
     r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.type = THREE.PCFShadowMap;
+    this.graphics = new Graphics(r);
 
     this.scene = new THREE.Scene();
     this.root = new THREE.Group(); this.root.name = '__root';
     this.scene.add(this.root);
     this.helpers = new THREE.Group(); this.helpers.name = '__helpers';
     this.scene.add(this.helpers);
-    const grid = new THREE.GridHelper(100, 100, 0x555566, 0x33333d);
+    const grid = this.grid3d = new THREE.GridHelper(100, 100, 0x555566, 0x33333d);
     grid.material.transparent = true; grid.material.opacity = 0.55; grid.position.y = 0.001;
     this.helpers.add(grid);
+    // 2D: the grid stands on the XY plane, behind the sprites
+    const grid2d = this.grid2d = new THREE.GridHelper(200, 200, 0x555566, 0x2c2c36);
+    grid2d.rotation.x = Math.PI / 2; grid2d.position.z = -50; grid2d.visible = false;
+    grid2d.material.transparent = true; grid2d.material.opacity = 0.5; grid2d.material.depthWrite = false; grid2d.renderOrder = -1000;
+    this.helpers.add(grid2d);
+    const axes = this.axes2d = new THREE.Group();
+    const line = (a, b, c) => new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...b)]), new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: 0.6 }));
+    axes.add(line([-100, 0, -49], [100, 0, -49], 0xe5534b), line([0, -100, -49], [0, 100, -49], 0x46c37b));
+    axes.visible = false;
+    this.helpers.add(axes);
 
-    this.camera = new THREE.PerspectiveCamera(55, 1, 0.05, 3000);
-    this.camera.position.set(10, 9, 14);
-    this.orbit = new OrbitControls(this.camera, this.canvas);
-    this.orbit.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
-    this.orbit.enableDamping = true; this.orbit.dampingFactor = 0.15;
-    this.orbit.target.set(0, 0.5, 0);
-    this.orbit.update();
+    this.camera3d = new THREE.PerspectiveCamera(55, 1, 0.05, 3000);
+    this.camera3d.position.set(10, 9, 14);
+    this.camera2d = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
+    this.camera2d.userData.orthoSize = 7;
+    this.camera2d.position.set(0, 0, 500);
+    this.camera = this.camera3d;
+    this.mode2d = false;
+    this._makeOrbit();
 
     this.gizmo = new TransformControls(this.camera, this.canvas);
     this.gizmo.setSize(0.9);
@@ -66,15 +78,60 @@ export class Viewport {
     this.resize();
     on('scene', (info) => this.requestSync(info));
     on('selection', (id) => this._onSelect(id));
-    on('sceneOpened', () => { this.clearAll(); this.frameAll(); });
+    on('sceneOpened', () => { this.clearAll(); this.set2D(state.project?.meta?.mode === '2d'); this.frameAll(); });
+    on('projectMode', (mode) => { this.set2D(mode === '2d'); this.frameAll(); });
     this._loop = this._loop.bind(this);
     requestAnimationFrame(this._loop);
+  }
+
+  _makeOrbit() {
+    const target = this.orbit?.target.clone();
+    this.orbit?.dispose();
+    const o = this.orbit = new OrbitControls(this.camera, this.canvas);
+    o.enableDamping = true; o.dampingFactor = 0.15;
+    if (this.mode2d) {
+      o.enableRotate = false;
+      o.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+      o.minZoom = 0.05; o.maxZoom = 40;
+      o.target.set(target ? target.x : 0, target ? target.y : 0, 0);
+      this.camera.position.set(o.target.x, o.target.y, 500);
+    } else {
+      o.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+      o.target.set(0, 0.5, 0);
+    }
+    o.update();
+  }
+
+  // 2D mode: orthographic front view, pan with right/middle drag, gizmo limited to X/Y (rotate around Z).
+  set2D(on) {
+    on = !!on;
+    if (on === this.mode2d) return;
+    this.mode2d = on;
+    this.camera = on ? this.camera2d : this.camera3d;
+    if (on) this.camera2d.zoom = 1;
+    this._makeOrbit();
+    this.gizmo.camera = this.camera;
+    this.grid3d.visible = !on; this.grid2d.visible = on; this.axes2d.visible = on;
+    this.container.classList.toggle('mode-2d', on);
+    const hint = document.getElementById('vp-hint');
+    if (hint) hint.textContent = on
+      ? '2D · Right- or middle-drag to pan · Scroll to zoom · W/E/R move/rotate/scale · F focus · Del delete'
+      : 'Right-drag to orbit · Middle-drag to pan · Scroll to zoom · W/E/R move/rotate/scale · F focus · Del delete';
+    this._applyGizmoAxes();
+    this.resize();
+    this.keys.clear(); this.requestSync();
+  }
+
+  _applyGizmoAxes() {
+    const g = this.gizmo, m = g.mode;
+    if (!this.mode2d) { g.showX = g.showY = g.showZ = true; return; }
+    g.showX = m !== 'rotate'; g.showY = m !== 'rotate'; g.showZ = m === 'rotate';
   }
 
   resize() {
     const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    fitCamera(this.camera, w, h);
   }
 
   _loop() {
@@ -89,9 +146,12 @@ export class Viewport {
       v.update(dt);
       if (v.finished) { v._wait = (v._wait || 0) + dt; if (v._wait > 0.8) { v._wait = 0; v.restart(); } }
     }
+    // preview sprite animations while editing
+    for (const o of this.objects.values()) o.userData.sprite?.update(dt);
     this.orbit.update();
     if (this.selBox.visible && this.selected) this.selBox.setFromObject(this.selected);
-    this.renderer.render(this.scene, this.camera);
+    if (this.previewEffects === false) this.renderer.render(this.scene, this.camera);
+    else this.graphics.render(this.scene, this.camera);
   }
 
   clearAll() {
@@ -138,17 +198,36 @@ export class Viewport {
       const obj = this.objects.get(def.id);
       if (!obj) continue;
       const parent = (def.parent && this.objects.get(def.parent)) || this.root;
-      if (obj.parent !== parent) parent.add(obj);
+      attachChild(parent, obj, def);
       if (!this._dragging || def.id !== state.selection) applyTransform(obj, def.transform);
       obj.name = def.name;
       obj.userData.def = def;
     }
+    this._applyGraphics();
     this._onSelect(state.selection);
+  }
+
+  // The scene's look (style, sky, tone mapping, post effects) is previewed in the editor too.
+  _applyGraphics() {
+    if (!state.scene || state.playing) return;
+    try { this.graphics.apply(this.scene, this.camera, state.scene.settings?.graphics); }
+    catch (e) { log('warn', 'Graphics: ' + e.message); }
   }
 
   // Editor-only helpers: icons for lights/cameras/empties, model preview animation.
   _decorate(obj, def) {
     const color = ICONS[def.type];
+    const sp = obj.userData.sprite;
+    if (sp && def.animation?.autoplay !== false && sp.clips.length) sp.play(def.animation?.clip && sp.animations[def.animation.clip] ? def.animation.clip : sp.clips[0]);
+    // 2D: show what an orthographic camera sees (16:9 frame)
+    if (def.type === 'camera' && def.props?.projection === 'orthographic') {
+      const s = def.props.size ?? 5, w = s * 16 / 9;
+      const frame = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-w, -s], [w, -s], [w, s], [-w, s]].map(([x, y]) => new THREE.Vector3(x, y, 0))),
+        new THREE.LineBasicMaterial({ color: ICONS.camera, transparent: true, opacity: 0.8 }));
+      frame.userData.editorIcon = true;
+      frame.raycast = () => {};
+      obj.add(frame);
+    }
     if (def.type === 'light' || def.type === 'camera' || def.type === 'empty' || def.type === 'vfx' || (def.type === 'model' && !def.props?.model)) {
       const geo = def.type === 'camera' ? new THREE.ConeGeometry(0.25, 0.5, 4).rotateX(-Math.PI / 2)
         : def.type === 'light' ? new THREE.OctahedronGeometry(0.28) : def.type === 'vfx' ? new THREE.IcosahedronGeometry(0.22, 0) : new THREE.BoxGeometry(0.3, 0.3, 0.3);
@@ -179,7 +258,7 @@ export class Viewport {
     }
   }
 
-  setMode(mode) { this.gizmo.setMode(mode); emit('gizmoMode', mode); }
+  setMode(mode) { this.gizmo.setMode(mode); this._applyGizmoAxes(); emit('gizmoMode', mode); }
   setSnap(on) {
     this.gizmo.setTranslationSnap(on ? 0.5 : null);
     this.gizmo.setRotationSnap(on ? THREE.MathUtils.degToRad(15) : null);
@@ -194,6 +273,8 @@ export class Viewport {
   pick(e) {
     this.raycaster.setFromCamera(this._ndc(e), this.camera);
     const hits = this.raycaster.intersectObjects([...this.root.children], true);
+    // 2D: everything is the same distance away, so the sprite drawn on top (highest layer, then nearest z) wins
+    if (this.mode2d) hits.sort((a, b) => (b.object.renderOrder - a.object.renderOrder) || (a.distance - b.distance));
     for (const h of hits) {
       let o = h.object;
       if (o.userData.outline || (o.isPoints && o.userData.vfxInternal)) continue;
@@ -205,6 +286,10 @@ export class Viewport {
 
   groundPoint(e) {
     this.raycaster.setFromCamera(this._ndc(e), this.camera);
+    if (this.mode2d) {
+      const p = new THREE.Vector3();
+      return this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), p) ? p : new THREE.Vector3();
+    }
     const hit = this.pick(e);
     if (hit) return hit.point;
     const p = new THREE.Vector3();
@@ -237,7 +322,7 @@ export class Viewport {
         const { call } = await import('./state.js');
         const imported = await call('project:importPaths', files);
         emit('assetsChanged');
-        for (const p of imported) if (/\.(glb|gltf|fbx|obj)$/i.test(p)) await this.dropAsset(p, e);
+        for (const p of imported) if (/\.(glb|gltf|fbx|obj)$/i.test(p) || (this.mode2d && /\.(png|jpe?g|webp|gif|bmp)$/i.test(p))) await this.dropAsset(p, e);
       }
     });
   }
@@ -250,6 +335,10 @@ export class Viewport {
       const d = await this.modelDefaults(path);
       addObject('model', { name, props: { model: path, ...d.props }, transform: { position: pos, scale: d.scale } });
       log('info', `Added model ${path}`);
+    } else if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(path)) {
+      if (this.mode2d) pos[2] = 0;
+      addObject('sprite', { name: path.split('/').pop().replace(/\.[^.]+$/, ''), props: { image: path, color: '#ffffff' }, transform: { position: pos } });
+      log('info', `Added sprite ${path}`);
     } else if (/\.vfx\.json$/i.test(path)) {
       addObject('vfx', { name: path.split('/').pop().replace(/\.vfx\.json$/i, ''), props: { effect: path, autoplay: true }, transform: { position: pos } });
       log('info', `Added effect ${path}`);
@@ -278,6 +367,7 @@ export class Viewport {
     const box = new THREE.Box3().setFromObject(obj);
     const c = box.isEmpty() ? obj.getWorldPosition(new THREE.Vector3()) : box.getCenter(new THREE.Vector3());
     const size = box.isEmpty() ? 2 : Math.max(box.getSize(new THREE.Vector3()).length(), 1);
+    if (this.mode2d) return this._look2d(c, size * 1.2);
     const dir = this.camera.position.clone().sub(this.orbit.target).normalize();
     this.orbit.target.copy(c);
     this.camera.position.copy(c).addScaledVector(dir, size * 1.6 + 1);
@@ -285,12 +375,31 @@ export class Viewport {
 
   frameAll() {
     setTimeout(() => {
-      const box = new THREE.Box3().setFromObject(this.root);
-      if (box.isEmpty()) return;
+      // 2D: start on what the main orthographic camera sees
+      const camDef = this.mode2d && (state.scene?.objects.find((o) => o.id === state.scene.settings?.mainCamera) || state.scene?.objects.find((o) => o.type === 'camera'));
+      if (camDef?.props?.projection === 'orthographic') {
+        const p = camDef.transform.position;
+        return this._look2d(new THREE.Vector3(p[0], p[1], 0), (camDef.props.size ?? 5) * 2 * 1.25);
+      }
+      const box = new THREE.Box3();
+      // camera frames are editor helpers: leave them out so a big camera view doesn't zoom everything out
+      this.root.traverse((o) => { if (o.isMesh && !o.userData.editorIcon && !o.userData.outline) box.expandByObject(o, false); });
+      if (box.isEmpty()) box.setFromObject(this.root);
+      if (box.isEmpty()) { if (this.mode2d) this._look2d(new THREE.Vector3(), 14); return; }
       const c = box.getCenter(new THREE.Vector3()), s = Math.min(box.getSize(new THREE.Vector3()).length(), 60);
+      if (this.mode2d) { const sz = box.getSize(new THREE.Vector3()); return this._look2d(c, Math.min(Math.max(sz.y, sz.x * 9 / 16, 4) * 1.15, 200)); }
       this.orbit.target.copy(c);
       this.camera.position.copy(c).add(new THREE.Vector3(0.55, 0.5, 0.75).multiplyScalar(s * 0.9 + 4));
     }, 300);
+  }
+
+  // 2D: centre the view on c with about `height` units visible top to bottom
+  _look2d(c, height) {
+    this.orbit.target.set(c.x, c.y, 0);
+    this.camera.position.set(c.x, c.y, 500);
+    this.camera.zoom = (this.camera.userData.orthoSize * 2) / Math.max(height, 0.5);
+    this.camera.updateProjectionMatrix();
+    this.orbit.update();
   }
 
   clips(id) { return (this.objects.get(id)?.userData.animations || []).map((c) => c.name); }
@@ -350,6 +459,7 @@ export class Viewport {
     this.container.classList.remove('playing');
     document.getElementById('vp-playing').classList.add('hidden');
     this.resize();
+    this._applyGraphics();
     this._onSelect(state.selection);
     emit('playState', false);
     log('info', '■ Stopped');

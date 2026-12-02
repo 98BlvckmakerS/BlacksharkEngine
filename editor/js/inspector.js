@@ -1,6 +1,6 @@
 // Inspector: edit the selected object (or scene settings when nothing is selected).
-import { state, on, el, call, getObject, updateObject, updateSettings, deleteObject, duplicateObject, log } from './state.js';
-import { PRIMITIVES } from '/runtime/engine.js';
+import { state, on, emit, el, call, getObject, updateObject, updateSettings, deleteObject, duplicateObject, log } from './state.js';
+import { PRIMITIVES, resolveGraphics } from '/runtime/engine.js';
 import { createAsset, openAssetEditor, isScriptLike, VFX_PRESET_NAMES } from './assets.js';
 
 let viewport;
@@ -8,6 +8,7 @@ let scriptFiles = [];
 let modelFiles = [];
 let animGraphFiles = [];
 let vfxFiles = [];
+let imageFiles = [];
 
 export function initInspector(vp) {
   viewport = vp;
@@ -21,6 +22,7 @@ export function initInspector(vp) {
     animGraphFiles = files.filter((f) => /\.anim\.json$/i.test(f.path)).map((f) => f.path);
     vfxFiles = files.filter((f) => /\.vfx\.json$/i.test(f.path)).map((f) => f.path);
     modelFiles = files.filter((f) => /\.(glb|gltf|fbx|obj)$/i.test(f.path)).map((f) => f.path);
+    imageFiles = files.filter((f) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.path)).map((f) => f.path);
   };
 
   async function render() {
@@ -39,6 +41,7 @@ export function initInspector(vp) {
   on('transform', updateTransformInputs);
   on('assetsChanged', async () => { await refreshFiles(); render(); });
   on('sceneOpened', async () => { await refreshFiles(); render(); });
+  on('filesChanged', async (files) => { if (files?.some((f) => !f.startsWith('scenes/'))) { await refreshFiles(); render(); } });
 
   function updateTransformInputs() {
     const def = state.selection && getObject(state.selection);
@@ -102,6 +105,37 @@ function vec3(key, def) {
   return wrap;
 }
 
+// Scene look: a style preset; any field you change overrides the preset.
+function graphicsSection(s, up) {
+  const g = s.graphics || {};
+  const c = resolveGraphics(g);
+  const set = (patch) => up({ graphics: patch });
+  const pct = (v, key, step = 0.05) => num(Math.round(v * 100) / 100, (x) => set({ [key]: x }), step);
+  const overridden = Object.keys(g).filter((k) => k !== 'style' && g[k] != null);
+  const reset = overridden.length ? el('button', { class: 'small', title: 'Use the style preset values again', onclick: () => set(Object.fromEntries(overridden.map((k) => [k, null]))) }, 'Reset') : '';
+  return section('Graphics', [
+    field('Style', select(c.style, [['toon', 'Toon (flat, ink outlines)'], ['stylized', 'Stylized (soft light, bloom, rich colour)'], ['realistic', 'Realistic (AAA: sky, PBR, AO, filmic)']], (v) => set({ style: v, ...Object.fromEntries(overridden.map((k) => [k, null])) }))),
+    field('Preview in editor', check(window.__viewport?.previewEffects !== false, (v) => { if (window.__viewport) window.__viewport.previewEffects = v; })),
+    field('Tone mapping', select(c.toneMapping, [['none', 'None'], ['aces', 'ACES filmic'], ['agx', 'AgX'], ['neutral', 'Neutral'], ['cineon', 'Cineon'], ['linear', 'Linear']], (v) => set({ toneMapping: v }))),
+    field('Exposure', pct(c.exposure, 'exposure')),
+    field('Sky', check(c.sky, (v) => set({ sky: v }))),
+    ...(c.sky ? [field('Sun height°', num(c.sunElevation ?? 35, (v) => set({ sunElevation: v }), 1)), field('Sun direction°', num(c.sunAzimuth ?? 140, (v) => set({ sunAzimuth: v }), 5))] : []),
+    field('Environment light', select(c.environment, [['none', 'None'], ['room', 'Studio (soft room)'], ['sky', 'Sky']], (v) => set({ environment: v }))),
+    field('Env. intensity', pct(c.envIntensity, 'envIntensity')),
+    field('Ambient scale', pct(c.ambientScale, 'ambientScale')),
+    field('Bloom', check(c.bloom, (v) => set({ bloom: v }))),
+    ...(c.bloom ? [field('Bloom strength', pct(c.bloomStrength, 'bloomStrength')), field('Bloom threshold', pct(c.bloomThreshold, 'bloomThreshold'))] : []),
+    field('Ambient occlusion', check(c.ao, (v) => set({ ao: v }))),
+    field('Anti-aliasing', select(c.antialias, [['msaa', 'MSAA'], ['smaa', 'SMAA'], ['fxaa', 'FXAA (fast)'], ['none', 'None']], (v) => set({ antialias: v }))),
+    field('Saturation', pct(c.saturation, 'saturation')),
+    field('Contrast', pct(c.contrast, 'contrast')),
+    field('Vignette', pct(c.vignette, 'vignette')),
+    field('Shadows', select(c.shadows, [['soft', 'Soft'], ['hard', 'Hard'], ['off', 'Off']], (v) => set({ shadows: v }))),
+    field('Shadow quality', select(c.shadowSize, [[1024, 'Low (1K)'], [2048, 'Medium (2K)'], [4096, 'High (4K)']], (v) => set({ shadowSize: +v }))),
+    field('Materials', select(c.materials, [['as-is', 'As set per object'], ['standard', 'Realistic PBR (toon off, no outlines)']], (v) => set({ materials: v }))),
+  ], reset);
+}
+
 function objectPanel(def) {
   const up = (patch) => updateObject(def.id, patch);
   const p = def.props || {};
@@ -124,12 +158,21 @@ function objectPanel(def) {
 
   if (PRIMITIVES.includes(def.type) || def.type === 'model') {
     const rows = [];
-    if (def.type === 'model') {
+    if (def.type === 'empty') {
+    frag.append(section('Built-in model', [
+      field('Model', select(p.look || '', [['', '(none)'], ['car', 'Car (detailed)'], ['plane', 'Plane (detailed)'], ['rifle', 'Rifle'], ['pistol', 'Pistol'], ['sword', 'Sword']], (v) => up({ props: { look: v } }))),
+      ...(def.parent ? [field('Held in', select(p.hold || '', [['', '(not held)'], ['right', 'Right hand'], ['left', 'Left hand']], (v) => up({ props: { hold: v } })))] : []),
+      ...(p.look ? [field('Color', color(p.color || '#e5534b', (v) => up({ props: { color: v } })))] : []),
+    ]));
+  }
+
+  if (def.type === 'model') {
       rows.push(field('Model', select(p.model, [['', '(choose a model)'], ...modelFiles], (v) => up({ props: { model: v } }))));
       rows.push(field('Tint', el('div', { class: 'row-gap' }, check(p.tint, (v) => up({ props: { tint: v } })), color(p.color, (v) => up({ props: { color: v } })))));
     } else {
       rows.push(field('Color', color(p.color, (v) => up({ props: { color: v } }))));
     }
+    if (def.type === 'capsule') rows.push(field('Shape', select(p.look || '', [['', 'Capsule'], ['mannequin', 'Humanoid mannequin (animated)']], (v) => up({ props: { look: v } }))));
     rows.push(field('Toon shading', check(p.toon, (v) => up({ props: { toon: v } }))));
     rows.push(field('Ink outline', check(p.outline, (v) => up({ props: { outline: v } }))));
     if (p.outline) rows.push(field('Outline width', num(p.outlineWidth ?? 0.03, (v) => up({ props: { outlineWidth: v } }), 0.01)));
@@ -172,6 +215,8 @@ function objectPanel(def) {
     }
   }
 
+  if (def.type === 'sprite') frag.append(...spritePanel(def, up));
+
   if (def.type === 'vfx') {
     frag.append(section('Effect', [
       field('Effect file', select(p.effect || '', [['', '(choose an effect)'], ...vfxFiles], (v) => up({ props: { effect: v } }))),
@@ -199,8 +244,12 @@ function objectPanel(def) {
   }
 
   if (def.type === 'camera') {
+    const ortho = p.projection === 'orthographic';
     frag.append(section('Camera', [
-      field('Field of view', num(p.fov ?? 60, (v) => up({ props: { fov: v } }), 1)),
+      field('Projection', select(ortho ? 'orthographic' : 'perspective', [['perspective', 'Perspective (3D)'], ['orthographic', 'Orthographic (2D)']], (v) => up({ props: { projection: v, ...(v === 'orthographic' && p.size == null ? { size: 5 } : {}) } }))),
+      ...(ortho
+        ? [field('Size', num(p.size ?? 5, (v) => up({ props: { size: Math.max(v, 0.1) } }), 0.5)), el('div', { class: 'muted' }, 'Size is half the visible height in units. Scripts: game.cameraSize = 8 to zoom.')]
+        : [field('Field of view', num(p.fov ?? 60, (v) => up({ props: { fov: v } }), 1))]),
       field('Near', num(p.near ?? 0.1, (v) => up({ props: { near: v } }), 0.05)),
       field('Far', num(p.far ?? 1000, (v) => up({ props: { far: v } }), 10)),
       field('Main camera', check(state.scene.settings.mainCamera === def.id, (v) => updateSettings({ mainCamera: v ? def.id : null }))),
@@ -211,7 +260,8 @@ function objectPanel(def) {
     const ph = def.physics || { body: 'none' };
     const rows = [field('Body', select(ph.body || 'none', [['none', 'None'], ['static', 'Static (walls, ground)'], ['dynamic', 'Dynamic (falls, pushed)'], ['kinematic', 'Kinematic (moved by script)']], (v) => up({ physics: { body: v } })))];
     if (ph.body && ph.body !== 'none') {
-      rows.push(field('Shape', select(ph.shape || 'auto', ['auto', 'box', 'sphere', 'capsule', 'cylinder'], (v) => up({ physics: { shape: v } }))));
+      const shapes = viewport.mode2d ? [['auto', 'auto'], ['box', 'box'], ['sphere', 'circle'], ['capsule', 'capsule']] : ['auto', 'box', 'sphere', 'capsule', 'cylinder'];
+      rows.push(field('Shape', select(ph.shape || 'auto', shapes, (v) => up({ physics: { shape: v } }))));
       if (ph.body === 'dynamic') {
         rows.push(field('Mass', num(ph.mass ?? 1, (v) => up({ physics: { mass: v } }))));
         rows.push(field('Lock rotation', check(ph.lockRotation, (v) => up({ physics: { lockRotation: v } }))));
@@ -260,11 +310,73 @@ function objectPanel(def) {
   return frag;
 }
 
+function spritePanel(def, up) {
+  const p = def.props || {};
+  const anims = p.animations || {};
+  const names = Object.keys(anims);
+  const a = def.animation || {};
+  const look = [
+    field('Image', select(p.image || '', [['', '(none: coloured shape)'], ...(p.image && !imageFiles.includes(p.image) ? [p.image] : []), ...imageFiles], (v) => up({ props: { image: v, ...(v && (!p.color || p.color === '#5aa9e6') ? { color: '#ffffff' } : {}) } }))),
+    ...(!p.image ? [field('Shape', select(p.shape || 'rect', [['rect', 'Rectangle'], ['circle', 'Circle']], (v) => up({ props: { shape: v } })))] : []),
+    field(p.image ? 'Tint' : 'Color', color(p.color || '#ffffff', (v) => up({ props: { color: v } }))),
+    field('Opacity', num(p.opacity ?? 1, (v) => up({ props: { opacity: Math.min(1, Math.max(0, v)) } }), 0.05)),
+    field('Layer', num(p.layer ?? 0, (v) => up({ props: { layer: Math.round(v) } }), 1)),
+    field('Flip X / Y', el('div', { class: 'row-gap' }, check(p.flipX, (v) => up({ props: { flipX: v } })), check(p.flipY, (v) => up({ props: { flipY: v } })))),
+    ...(p.image ? [
+      field('Pixels per unit', num(p.pixelsPerUnit ?? 100, (v) => up({ props: { pixelsPerUnit: Math.max(v, 1) } }), 1)),
+      field('Pixel art', check(p.pixelArt, (v) => up({ props: { pixelArt: v } }))),
+    ] : []),
+    el('div', { class: 'muted' }, 'Higher layers draw on top. Scale the object to resize it.'),
+  ];
+  const sheet = p.image ? [
+    field('Columns', num(p.columns ?? 1, (v) => up({ props: { columns: Math.max(1, Math.round(v)) } }), 1)),
+    field('Rows', num(p.rows ?? 1, (v) => up({ props: { rows: Math.max(1, Math.round(v)) } }), 1)),
+    field('Still frame', num(p.frame ?? 0, (v) => up({ props: { frame: Math.max(0, Math.round(v)) } }), 1)),
+  ] : [];
+  const animText = el('textarea', { spellcheck: 'false', rows: 5 }, JSON.stringify(anims, null, 1));
+  animText.addEventListener('change', () => {
+    try {
+      const next = JSON.parse(animText.value || '{}');
+      if (typeof next !== 'object' || Array.isArray(next)) throw new Error('not an object');
+      // replace (not merge) so removed animations go away; one undo step
+      updateObject(def.id, { props: { animations: null } }, { quiet: true });
+      updateObject(def.id, { props: { animations: next } }, { undoable: false });
+    } catch { log('error', 'Sprite animations must be JSON like {"run": {"frames": "0-5", "fps": 10, "loop": true}}'); animText.style.borderColor = 'var(--red)'; }
+  });
+  const animRows = p.image ? [
+    ...(names.length ? [
+      field('Play', select(a.clip && anims[a.clip] ? a.clip : names[0], names, (v) => up({ animation: { clip: v } }))),
+      field('Autoplay', check(a.autoplay !== false, (v) => up({ animation: { autoplay: v } }))),
+    ] : []),
+    el('span', { class: 'muted' }, 'Animations: name → frames ("0-5" or [0,1,2]), fps, loop'),
+    animText,
+    el('div', { class: 'row-gap' }, el('button', { class: 'small', onclick: () => {
+      const n = Math.max(1, (p.columns || 1) * (p.rows || 1));
+      const next = { ...anims, [names.includes('idle') ? 'anim' + (names.length + 1) : 'idle']: { frames: n > 1 ? `0-${n - 1}` : '0', fps: 10, loop: true } };
+      up({ props: { animations: next } });
+    } }, '+ Animation from all frames')),
+    el('div', { class: 'muted' }, "Scripts: this.sprite.play('run'), this.sprite.flipX = true, this.sprite.current"),
+  ] : [];
+  return [section('Sprite', look), ...(p.image ? [section('Sprite sheet', [...sheet, ...animRows])] : [])];
+}
+
 function sceneSettings() {
   const s = state.scene.settings;
   const up = (patch) => updateSettings(patch);
   const cams = state.scene.objects.filter((o) => o.type === 'camera');
   const frag = document.createDocumentFragment();
+  const meta = state.project?.meta || {};
+  frag.append(section('Project', [
+    field('Mode', select(meta.mode === '2d' ? '2d' : '3d', [['3d', '3D'], ['2d', '2D (sprites, flat physics)']], async (v) => {
+      const next = { ...meta, mode: v };
+      await call('project:saveMeta', next);
+      state.project.meta = next;
+      emit('projectMode', v);
+      log('info', `Project is now in ${v.toUpperCase()} mode.${v === '2d' && !cams.some((c) => c.props?.projection === 'orthographic') ? ' Tip: set the main camera\'s Projection to Orthographic (2D).' : ''}`);
+      emit('selection', state.selection);
+    })),
+    el('div', { class: 'muted' }, '2D: orthographic scene view, sprites, and physics that stays on the X/Y plane.'),
+  ]));
   frag.append(section('Scene', [
     field('File', el('code', { class: 'muted' }, state.scenePath)),
     field('Background', color(s.background, (v) => up({ background: v }))),
@@ -275,6 +387,20 @@ function sceneSettings() {
     field('Fog', check(s.fog, (v) => up({ fog: v }))),
     ...(s.fog ? [field('Fog near', num(s.fogNear ?? 30, (v) => up({ fogNear: v }), 1)), field('Fog far', num(s.fogFar ?? 120, (v) => up({ fogFar: v }), 1))] : []),
   ]));
+  frag.append(graphicsSection(s, up));
+  const sh = s.cameraShake || {};
+  const upShake = (patch) => up({ cameraShake: { ...sh, ...patch } });
+  frag.append(section('Camera shake', [
+    field('Enabled', check(sh.enabled !== false, (v) => upShake({ enabled: v }))),
+    field('Strength', num(sh.strength ?? 1, (v) => upShake({ strength: Math.max(0, v) }))),
+    field('Shake on impacts', check(sh.onImpact, (v) => upShake({ onImpact: v }))),
+    ...(sh.onImpact ? [field('Impact speed', num(sh.impactThreshold ?? 6, (v) => upShake({ impactThreshold: v }), 0.5))] : []),
+    el('div', { class: 'muted' }, 'Scripts: this.game.shake(0.4, 0.35). Players can turn it off: this.game.shakeEnabled = false. Visual scripts: Camera Shake node.'),
+  ]));
+  const inp = state.project?.meta?.input;
+  const devs = inp ? Object.entries(inp.devices || {}).filter(([, v]) => v).map(([k]) => ({ keyboard: '⌨ Keyboard', gamepad: '🎮 Gamepad', touch: '📱 Touch' }[k])).join(' · ') : 'Default (keyboard & mouse + gamepad)';
+  frag.append(section('Input', [el('div', { class: 'muted' }, devs + (inp ? ` · ${inp.actions?.length || 0} actions` : '')),
+    el('button', { onclick: async () => (await import('./input-editor.js')).openInputSetup() }, '🎮 Open input setup…')]));
   frag.append(el('div', { class: 'empty-note' }, 'Select an object to edit it. Add objects with “+ Add” or drag models from Assets into the scene.'));
   return frag;
 }

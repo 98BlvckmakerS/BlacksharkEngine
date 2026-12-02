@@ -25,10 +25,13 @@
         <label>Name <input id="np-name" placeholder="My New Game" value=""></label>
         <label>Start from
           <select id="np-template">
-            <option value="starter">Starter (player, coins, crates, physics)</option>
+            <option value="starter">3D starter (player, coins, crates, physics)</option>
             <option value="empty">Empty 3D scene</option>
+            <option value="2d">2D platformer starter (sprites, coins, platforms)</option>
+            <option value="2d-empty">Empty 2D scene</option>
           </select>
         </label>
+        <p id="np-desc" class="hint"></p>
         <button id="np-create" class="primary">Create project…</button>
         <p class="hint">You choose the parent folder next. The project gets its own git repository.</p>
       </div>
@@ -66,6 +69,8 @@
       <button id="tb-play" class="play" title="Play (Ctrl+P)">▶ Play</button>
     </div>
     <div class="tb-group">
+      <div class="dropdown"><button id="tb-layout" title="Show, hide, resize and rearrange panels">▦ Layout</button><div id="layout-menu" class="menu hidden"></div></div>
+      <button id="tb-input" title="Input setup: keyboard, gamepad and touch controls">🎮 Input</button>
       <button id="tb-build" title="Export to build/web">Export web</button>
       <button id="tb-preview" title="Open the exported game in your browser">Preview in browser</button>
       <button id="tb-manual" title="Open the BlackShark Engine manual">? Manual</button>

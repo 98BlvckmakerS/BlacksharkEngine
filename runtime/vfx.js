@@ -6,6 +6,8 @@
 
 import * as THREE from 'three';
 
+import { VfxLayer, LAYER_TYPES, LAYER_DEFAULTS, layerDefaults } from './vfx-layers.js';
+export { LAYER_TYPES, LAYER_DEFAULTS, layerDefaults };
 const DEG = Math.PI / 180;
 export const VFX_TEXTURES = ['soft', 'spark', 'smoke', 'star', 'ring', 'square', 'streak', 'flare'];
 export const VFX_SHAPES = ['point', 'sphere', 'hemisphere', 'cone', 'circle', 'ring', 'box'];
@@ -35,6 +37,7 @@ export const EMITTER_DEFAULTS = {
 };
 
 const E = (o) => ({ ...EMITTER_DEFAULTS, ...o });
+const L = (type, o) => ({ type, ...o });
 export const VFX_PRESETS = {
   fire: { duration: 2, loop: true, emitters: [
     E({ name: 'Flames', rate: 70, lifetime: [0.5, 1], speed: [0.6, 1.4], shape: 'cone', radius: 0.25, angle: 10, gravity: 2, size: [0.6, 0.1], sizeRandom: 0.3, colorStart: '#ffc04a', colorEnd: '#ff2a0a', alphaStart: 0.55, fadeIn: 0.15, texture: 'soft' }),
@@ -52,6 +55,12 @@ export const VFX_PRESETS = {
     E({ name: 'Fireball', rate: 0, bursts: [{ time: 0, count: 32 }], lifetime: [0.4, 0.85], speed: [1, 3.5], shape: 'sphere', radius: 0.3, drag: 2.5, gravity: 1, size: [1.1, 2.1], colorStart: '#ffdd77', colorEnd: '#ff2200', fadeIn: 0.05, texture: 'soft' }),
     E({ name: 'Sparks', rate: 0, bursts: [{ time: 0, count: 60 }], lifetime: [0.4, 1.2], speed: [5, 11], shape: 'sphere', radius: 0.2, gravity: -9, drag: 1, size: [0.14, 0.02], colorStart: '#fff4b0', colorEnd: '#ff6a00', fadeIn: 0, texture: 'spark', spin: [0, 0] }),
     E({ name: 'Smoke', rate: 0, bursts: [{ time: 0.08, count: 18 }], lifetime: [1.2, 2.2], speed: [0.8, 2], shape: 'sphere', radius: 0.4, drag: 1.6, gravity: 0.6, noise: 0.5, size: [1, 2.8], colorStart: '#4a4440', colorEnd: '#1e1c1b', alphaStart: 0.6, fadeIn: 0.1, texture: 'smoke', blending: 'normal' }),
+  ], layers: [
+    L('flash', { name: 'Flash star', life: 0.2, size: 5, spikes: 11, sharpness: 5, color: '#ffffff', color2: '#ff9a2e', intensity: 1.86, ease: 'punch', fadeIn: 0 }),
+    L('sphere', { name: 'Blast', life: 0.35, radius: 1, rim: 1.5, scale: [0.3, 2.6], color: '#fff2c4', color2: '#ff5a00', intensity: 1.24, noise: 0.6, fadeIn: 0, fadeOut: 0.7 }),
+    L('ring', { name: 'Shock ring', life: 0.6, radius: 1, width: 0.4, scale: [0.3, 5], color: '#ffffff', color2: '#ff8a1f', intensity: 1.49, noise: 0.5, fadeIn: 0 }),
+    L('light', { name: 'Light', life: 0.4, position: [0, 1, 0], range: 14, color2: '#ff9a3a', intensity: 4, fadeIn: 0, fadeOut: 1 }),
+    L('shake', { name: 'Shake', life: 0.4, amount: 0.5 }),
   ] },
   magic: { duration: 2, loop: true, emitters: [
     E({ name: 'Swirl', rate: 45, lifetime: [0.8, 1.6], speed: [0.2, 0.6], shape: 'ring', radius: 0.8, direction: [0, 1, 0], gravity: 0.8, noise: 1.2, size: [0.28, 0], colorStart: '#b48cff', colorEnd: '#36e3ff', fadeIn: 0.2, texture: 'star', spin: [-180, 180] }),
@@ -75,6 +84,122 @@ export const VFX_PRESETS = {
   confetti: { duration: 2, loop: false, emitters: [
     E({ name: 'Confetti', rate: 0, bursts: [{ time: 0, count: 120 }], lifetime: [2, 3.2], speed: [4, 8], shape: 'cone', angle: 35, gravity: -5, drag: 1.4, noise: 1.5, size: [0.16, 0.16], palette: ['#ff4d6d', '#ffd23f', '#3ec1d3', '#7bd389', '#b48cff'], alphaEnd: 1, fadeIn: 0, texture: 'square', blending: 'normal', spin: [-540, 540] }),
   ] },
+  // ---- ability effects (particles + shader layers) ----
+  slash: { duration: 0.8, loop: false, emitters: [
+    E({ name: 'Sparks', rate: 0, bursts: [{ time: 0.06, count: 22 }], lifetime: [0.2, 0.5], speed: [3, 7], shape: 'ring', radius: 1.5, direction: [0, 0.3, 0], drag: 3, size: [0.1, 0], colorStart: '#ffffff', colorEnd: '#3fc8ff', fadeIn: 0, texture: 'spark', spin: [0, 0], randomRotation: false }),
+  ], layers: [
+    L('slash', { name: 'Slash', position: [0, 1.1, 0], life: 0.42, radius: 1.7, width: 0.85, arc: 220, tail: 0.85, sweep: 0.32, rotation: [-12, 0, -28], randomRotation: [8, 25, 20], color: '#ffffff', color2: '#2ab8ff', intensity: 1.61, noise: 0.55, scroll: [2.5, 0], fadeIn: 0, fadeOut: 0.5, scale: [0.92, 1.08] }),
+    L('slash', { name: 'Edge', position: [0, 1.1, 0], life: 0.36, delay: 0.02, radius: 1.95, width: 0.22, arc: 200, tail: 0.6, sweep: 0.3, rotation: [-12, 0, -28], color: '#e6fbff', color2: '#7fe0ff', intensity: 1.98, noise: 0.25, fadeIn: 0, fadeOut: 0.5 }),
+    L('light', { name: 'Light', life: 0.25, color2: '#6fd0ff', intensity: 1.2, fadeIn: 0, fadeOut: 1 }),
+  ] },
+  fireSlash: { duration: 1, loop: false, emitters: [
+    E({ name: 'Embers', rate: 0, bursts: [{ time: 0.05, count: 40 }], lifetime: [0.4, 1], speed: [1.5, 5], shape: 'ring', radius: 1.6, direction: [0, 1, 0], gravity: 2, drag: 2, noise: 2, size: [0.12, 0], colorStart: '#ffe08a', colorEnd: '#ff3a00', fadeIn: 0, texture: 'spark', spin: [0, 0] }),
+  ], layers: [
+    L('slash', { name: 'Flame arc', position: [0, 1.1, 0], life: 0.55, radius: 1.8, width: 1, arc: 230, tail: 0.9, sweep: 0.3, rotation: [-12, 0, 24], randomRotation: [8, 20, 20], color: '#fff2c4', color2: '#ff4a0a', intensity: 1.86, noise: 0.85, noiseScale: 1.3, scroll: [3, 1], fadeIn: 0, fadeOut: 0.6 }),
+    L('slash', { name: 'Hot edge', position: [0, 1.1, 0], life: 0.4, delay: 0.02, radius: 2, width: 0.25, arc: 210, tail: 0.7, sweep: 0.28, rotation: [-12, 0, 24], color: '#ffffff', color2: '#ffb347', intensity: 2.17, noise: 0.3, fadeIn: 0 }),
+    L('light', { name: 'Light', life: 0.4, color2: '#ff7a2a', intensity: 2, fadeIn: 0, fadeOut: 1 }),
+  ] },
+  impact: { duration: 0.8, loop: false, emitters: [
+    E({ name: 'Sparks', rate: 0, bursts: [{ time: 0, count: 30 }], lifetime: [0.2, 0.55], speed: [4, 10], shape: 'sphere', radius: 0.05, drag: 3, gravity: -6, size: [0.12, 0], colorStart: '#ffffff', colorEnd: '#ffb02e', fadeIn: 0, texture: 'spark', spin: [0, 0], randomRotation: false }),
+  ], layers: [
+    L('flash', { name: 'Star', life: 0.2, size: 2.4, spikes: 9, sharpness: 7, core: 0.16, color: '#ffffff', color2: '#ffc23a', intensity: 1.86, ease: 'punch', scale: [0.5, 1.1], fadeIn: 0, fadeOut: 0.6 }),
+    L('ring', { name: 'Ring', life: 0.3, radius: 1, width: 0.3, rotation: [90, 0, 0], randomRotation: [30, 30, 0], scale: [0.2, 1.8], color: '#ffffff', color2: '#ffc23a', intensity: 1.55, noise: 0.3, fadeIn: 0, fadeOut: 0.6 }),
+    L('light', { name: 'Light', life: 0.18, color2: '#ffc23a', intensity: 2, fadeIn: 0, fadeOut: 1 }),
+    L('shake', { name: 'Shake', life: 0.2, amount: 0.15 }),
+  ] },
+  shockwave: { duration: 1.6, loop: false, emitters: [
+    E({ name: 'Debris', rate: 0, bursts: [{ time: 0, count: 40 }], lifetime: [0.5, 1.1], speed: [4, 9], shape: 'circle', radius: 0.4, direction: [0, 0.8, 0], gravity: -12, drag: 1, size: [0.14, 0.04], colorStart: '#fff2c9', colorEnd: '#ff8a1f', fadeIn: 0, texture: 'spark', spin: [0, 0] }),
+    E({ name: 'Dust', rate: 0, bursts: [{ time: 0.02, count: 26 }], lifetime: [0.8, 1.5], speed: [3, 6], shape: 'circle', radius: 0.6, direction: [0, 0.1, 0], drag: 3, gravity: 0.3, size: [0.6, 1.8], colorStart: '#b9a37c', colorEnd: '#7a6a52', alphaStart: 0.5, fadeIn: 0.05, texture: 'smoke', blending: 'normal' }),
+  ], layers: [
+    L('ring', { name: 'Shock ring', life: 0.6, radius: 1, width: 0.5, position: [0, 0.05, 0], scale: [0.2, 4.5], color: '#ffffff', color2: '#ff9a2e', intensity: 1.0, noise: 0.5, fadeIn: 0, fadeOut: 0.6 }),
+    L('ring', { name: 'Second ring', life: 0.8, delay: 0.08, radius: 1, width: 0.2, position: [0, 0.08, 0], scale: [0.3, 3.4], color: '#fff6d8', color2: '#ffcf6a', intensity: 1.24, noise: 0.2, fadeIn: 0 }),
+    L('sphere', { name: 'Dome', life: 0.35, radius: 1, rim: 1.6, hemisphere: true, scale: [0.3, 2.6], color: '#ffffff', color2: '#ff9a2e', intensity: 0.99, noise: 0.5, fadeIn: 0, fadeOut: 0.7 }),
+    L('flash', { name: 'Flash', life: 0.18, size: 3.5, spikes: 10, sharpness: 5, position: [0, 0.4, 0], color: '#ffffff', color2: '#ffb347', intensity: 1.86, ease: 'punch', scale: [0.6, 1.2], fadeIn: 0 }),
+    L('light', { name: 'Light', life: 0.35, position: [0, 1, 0], color2: '#ffae4a', intensity: 3, fadeIn: 0, fadeOut: 1 }),
+    L('shake', { name: 'Shake', life: 0.35, amount: 0.45 }),
+  ] },
+  lightningStrike: { duration: 1.4, loop: false, emitters: [
+    E({ name: 'Sparks', rate: 0, bursts: [{ time: 0.02, count: 50 }], lifetime: [0.3, 0.9], speed: [4, 10], shape: 'hemisphere', radius: 0.2, gravity: -10, drag: 1.5, size: [0.1, 0], colorStart: '#ffffff', colorEnd: '#6fa8ff', fadeIn: 0, texture: 'spark', spin: [0, 0] }),
+    E({ name: 'Smoke', rate: 0, bursts: [{ time: 0.1, count: 12 }], lifetime: [1, 1.6], speed: [0.5, 1.5], shape: 'circle', radius: 0.5, direction: [0, 1, 0], drag: 1.5, gravity: 0.6, size: [0.8, 2], colorStart: '#5d6478', colorEnd: '#2b2f3a', alphaStart: 0.45, fadeIn: 0.1, texture: 'smoke', blending: 'normal' }),
+  ], layers: [
+    L('lightning', { name: 'Bolt', life: 0.5, to: [0, 14, 0], width: 0.4, jag: 0.7, segments: 22, bolts: 2, branches: 4, rate: 22, color: '#ffffff', color2: '#7fb2ff', intensity: 3.2, fadeIn: 0, fadeOut: 0.4 }),
+    L('flash', { name: 'Ground flash', life: 0.25, size: 4, spikes: 12, sharpness: 4, position: [0, 0.3, 0], color: '#ffffff', color2: '#8fbaff', intensity: 1.86, ease: 'punch', fadeIn: 0 }),
+    L('ring', { name: 'Ring', life: 0.5, radius: 1, width: 0.35, position: [0, 0.05, 0], scale: [0.2, 3.2], color: '#ffffff', color2: '#7fb2ff', intensity: 1.55, noise: 0.6, fadeIn: 0 }),
+    L('circle', { name: 'Scorch', life: 1.2, radius: 1.4, sides: 4, runes: 14, reveal: 0.05, position: [0, 0.03, 0], color: '#cfe0ff', color2: '#3f6dff', intensity: 0.99, noise: 0.6, fadeIn: 0, fadeOut: 0.7 }),
+    L('light', { name: 'Light', life: 0.45, position: [0, 2, 0], range: 16, color2: '#a9c8ff', intensity: 4, fadeIn: 0, fadeOut: 1 }),
+    L('shake', { name: 'Shake', life: 0.3, amount: 0.35 }),
+  ] },
+  beam: { duration: 1.6, loop: false, emitters: [
+    E({ name: 'Muzzle sparks', rate: 40, lifetime: [0.2, 0.45], speed: [2, 5], shape: 'cone', angle: 40, direction: [0, 0, 1], drag: 2, size: [0.1, 0], colorStart: '#ffffff', colorEnd: '#38b6ff', fadeIn: 0, texture: 'spark', spin: [0, 0] }),
+  ], layers: [
+    L('beam', { name: 'Glow', life: 1.3, radius: 0.5, length: 12, grow: 0.1, sharpness: 1.2, color: '#bff4ff', color2: '#1e9bff', intensity: 1.36, noise: 0.7, scroll: [0, 2.5], fadeIn: 0, fadeOut: 0.3 }),
+    L('beam', { name: 'Core', life: 1.3, radius: 0.16, length: 12, grow: 0.1, sharpness: 0.7, color: '#ffffff', color2: '#bff4ff', intensity: 2.48, noise: 0.15, fadeIn: 0, fadeOut: 0.3 }),
+    L('flash', { name: 'Muzzle', life: 1.3, size: 1.8, spikes: 6, sharpness: 3, core: 0.25, color: '#ffffff', color2: '#38b6ff', intensity: 1.86, fadeIn: 0, fadeOut: 0.3 }),
+    L('ring', { name: 'Muzzle ring', life: 0.35, radius: 1, width: 0.25, rotation: [90, 0, 0], position: [0, 0, 0.3], scale: [0.2, 1.6], color: '#ffffff', color2: '#38b6ff', intensity: 1.55, fadeIn: 0 }),
+    L('flash', { name: 'Hit', life: 1.15, delay: 0.12, size: 3, spikes: 10, sharpness: 5, position: [0, 0, 12], color: '#ffffff', color2: '#38b6ff', intensity: 1.86, fadeIn: 0, fadeOut: 0.3 }),
+    L('light', { name: 'Light', life: 1.3, position: [0, 0, 1], color2: '#4fc0ff', intensity: 2, fadeIn: 0.05, fadeOut: 0.3 }),
+  ] },
+  magicCircle: { duration: 3.5, loop: false, emitters: [
+    E({ name: 'Motes', rate: 30, lifetime: [1, 1.8], speed: [0.4, 1.2], shape: 'ring', radius: 1.6, direction: [0, 1, 0], noise: 0.8, size: [0.16, 0], colorStart: '#f1e4ff', colorEnd: '#8b5cff', fadeIn: 0.2, texture: 'star', spin: [-120, 120], delay: 0.3 }),
+  ], layers: [
+    L('circle', { name: 'Circle', life: 3.3, radius: 2.1, sides: 3, runes: 20, reveal: 0.14, position: [0, 0.03, 0], spin: 18, color: '#f3e8ff', color2: '#8b5cff', intensity: 1.49, noise: 0.25, fadeIn: 0.02, fadeOut: 0.15 }),
+    L('circle', { name: 'Inner', life: 3.1, delay: 0.25, radius: 1, sides: 4, runes: 10, reveal: 0.12, position: [0, 0.05, 0], spin: -40, color: '#ffffff', color2: '#c38bff', intensity: 1.36, noise: 0.1, fadeIn: 0.05, fadeOut: 0.15 }),
+    L('pillar', { name: 'Glow', life: 3, delay: 0.4, radius: 2, height: 1.6, color: '#e8d8ff', color2: '#7a4dff', intensity: 0.74, opacity: 0.6, noise: 0.6, scroll: [0, 0.8], fadeIn: 0.15, fadeOut: 0.2 }),
+    L('light', { name: 'Light', life: 3.3, position: [0, 0.6, 0], color2: '#9a6bff', intensity: 1.5, fadeIn: 0.1, fadeOut: 0.2 }),
+  ] },
+  healPillar: { duration: 2.6, loop: false, emitters: [
+    E({ name: 'Rise', rate: 40, lifetime: [1, 1.6], speed: [1, 2.2], shape: 'circle', radius: 0.9, direction: [0, 1, 0], noise: 0.5, size: [0.22, 0.04], colorStart: '#e9ffd9', colorEnd: '#2fe06a', fadeIn: 0.2, texture: 'star' }),
+  ], layers: [
+    L('pillar', { name: 'Pillar', life: 2.3, radius: 0.95, height: 4.5, scale: [0.6, 1], ease: 'out', color: '#f0ffe6', color2: '#2fe06a', intensity: 1.24, noise: 0.75, scroll: [0, 1.4], fadeIn: 0.1, fadeOut: 0.35 }),
+    L('pillar', { name: 'Core', life: 2.1, delay: 0.05, radius: 0.45, height: 3.5, color: '#ffffff', color2: '#9dffb8', intensity: 1.24, opacity: 0.7, noise: 0.5, scroll: [0, 2], fadeIn: 0.1, fadeOut: 0.35 }),
+    L('circle', { name: 'Circle', life: 2.4, radius: 1.4, sides: 4, runes: 12, reveal: 0.12, position: [0, 0.03, 0], spin: 30, color: '#f0ffe6', color2: '#2fe06a', intensity: 1.36, noise: 0.2, fadeIn: 0.02, fadeOut: 0.25 }),
+    L('light', { name: 'Light', life: 2.3, position: [0, 1.2, 0], color2: '#58ff8f', intensity: 1.6, fadeIn: 0.1, fadeOut: 0.3 }),
+  ] },
+  aura: { duration: 2, loop: true, emitters: [
+    E({ name: 'Embers', rate: 30, lifetime: [0.6, 1.2], speed: [1.5, 3], shape: 'circle', radius: 0.6, direction: [0, 1, 0], noise: 1.2, size: [0.12, 0], colorStart: '#fff1b8', colorEnd: '#ff8a00', fadeIn: 0.1, texture: 'spark', spin: [0, 0] }),
+  ], layers: [
+    L('swirl', { name: 'Swirl', life: 2, radius: 0.6, radiusTop: 1.1, height: 2.6, twist: 3, color: '#fff3c2', color2: '#ffa200', intensity: 1.24, noise: 0.8, scroll: [1.4, 1.2], spin: 120, fadeIn: 0, fadeOut: 0 }),
+    L('swirl', { name: 'Inner swirl', life: 2, radius: 0.5, radiusTop: 0.8, height: 2.2, twist: -2.5, color: '#ffffff', color2: '#ffd34a', intensity: 1.12, opacity: 0.7, noise: 0.8, scroll: [-1.8, 1.6], spin: -160, fadeIn: 0, fadeOut: 0 }),
+    L('ring', { name: 'Ground glow', life: 2, radius: 1.2, width: 0.6, position: [0, 0.03, 0], color: '#fff1b8', color2: '#ff9500', intensity: 0.87, opacity: 0.7, noise: 0.6, fadeIn: 0, fadeOut: 0 }),
+    L('light', { name: 'Light', life: 2, position: [0, 1, 0], color2: '#ffaa33', intensity: 1.4, fadeIn: 0, fadeOut: 0 }),
+  ] },
+  energyOrb: { duration: 2, loop: true, emitters: [
+    E({ name: 'Wisps', rate: 25, lifetime: [0.3, 0.7], speed: [0.2, 0.8], shape: 'sphere', radius: 0.45, noise: 2, size: [0.18, 0], colorStart: '#ffffff', colorEnd: '#b45cff', fadeIn: 0.1, texture: 'soft' }),
+  ], layers: [
+    L('sphere', { name: 'Shell', life: 2, radius: 0.55, rim: 2, color: '#ffffff', color2: '#b45cff', intensity: 1.36, noise: 0.6, scroll: [0, 2], spin: 90, fadeIn: 0, fadeOut: 0 }),
+    L('flash', { name: 'Core', life: 2, size: 1.4, spikes: 6, sharpness: 2, core: 0.35, color: '#ffffff', color2: '#c98bff', intensity: 1.61, fadeIn: 0, fadeOut: 0 }),
+    L('light', { name: 'Light', life: 2, color2: '#b45cff', intensity: 1.4, range: 6, fadeIn: 0, fadeOut: 0 }),
+  ] },
+  portal: { duration: 4, loop: true, emitters: [
+    E({ name: 'Inflow', rate: 40, lifetime: [0.8, 1.4], speed: [0.1, 0.4], shape: 'ring', radius: 1.8, direction: [0, 0, 1], noise: 1, size: [0.14, 0], colorStart: '#e2d4ff', colorEnd: '#6a2dff', fadeIn: 0.3, texture: 'star' }),
+  ], layers: [
+    L('circle', { name: 'Ring', life: 4, radius: 2, sides: 5, runes: 22, reveal: 0.001, rotation: [90, 0, 0], spin: 25, color: '#f0e8ff', color2: '#7a3cff', intensity: 1.36, noise: 0.35, fadeIn: 0, fadeOut: 0 }),
+    L('flash', { name: 'Vortex', life: 4, size: 3.2, spikes: 14, sharpness: 1.4, core: 0.45, color: '#ffffff', color2: '#5a1fff', intensity: 0.99, opacity: 0.85, fadeIn: 0, fadeOut: 0 }),
+    L('light', { name: 'Light', life: 4, color2: '#8a55ff', intensity: 1.5, fadeIn: 0, fadeOut: 0 }),
+  ] },
+  tornado: { duration: 2, loop: true, emitters: [
+    E({ name: 'Dust', rate: 20, lifetime: [0.8, 1.4], speed: [0.5, 1.5], shape: 'circle', radius: 0.8, direction: [0, 0.4, 0], noise: 2, size: [0.4, 1.2], colorStart: '#c8c0ad', colorEnd: '#8a8270', alphaStart: 0.35, texture: 'smoke', blending: 'normal' }),
+  ], layers: [
+    L('swirl', { name: 'Funnel', life: 2, radius: 0.35, radiusTop: 2, height: 4.5, twist: 4, color: '#ffffff', color2: '#9fe8ff', intensity: 1.6, opacity: 0.8, noise: 0.9, scroll: [2.2, 0.6], spin: 240, fadeIn: 0, fadeOut: 0 }),
+    L('swirl', { name: 'Inner', life: 2, radius: 0.25, radiusTop: 1.3, height: 4, twist: 5, color: '#e8fbff', color2: '#cfefff', intensity: 0.74, opacity: 0.6, noise: 0.9, scroll: [3, 1], spin: 300, fadeIn: 0, fadeOut: 0 }),
+  ] },
+  teleport: { duration: 1.2, loop: false, emitters: [
+    E({ name: 'Sparkle', rate: 0, bursts: [{ time: 0, count: 40 }], lifetime: [0.4, 1], speed: [0.5, 2.5], shape: 'circle', radius: 0.6, direction: [0, 1, 0], noise: 1, size: [0.18, 0], colorStart: '#ffffff', colorEnd: '#4fc8ff', fadeIn: 0, texture: 'star' }),
+  ], layers: [
+    L('pillar', { name: 'Beam up', life: 0.6, radius: 0.8, height: 5, scale: [1, 0.05], ease: 'in', color: '#ffffff', color2: '#4fc8ff', intensity: 1.61, noise: 0.5, scroll: [0, 3], fadeIn: 0 }),
+    L('flash', { name: 'Flash', life: 0.25, size: 3, spikes: 8, sharpness: 5, position: [0, 1, 0], color: '#ffffff', color2: '#4fc8ff', intensity: 1.86, ease: 'punch', fadeIn: 0 }),
+    L('ring', { name: 'Ring', life: 0.4, radius: 1, width: 0.3, position: [0, 0.05, 0], scale: [1.6, 0.2], ease: 'in', color: '#ffffff', color2: '#4fc8ff', intensity: 1.55, fadeIn: 0 }),
+    L('light', { name: 'Light', life: 0.4, position: [0, 1, 0], color2: '#4fc8ff', intensity: 2.5, fadeIn: 0, fadeOut: 1 }),
+  ] },
+  muzzleFlash: { duration: 0.2, loop: false, emitters: [
+    E({ name: 'Sparks', rate: 0, bursts: [{ time: 0, count: 6 }], lifetime: [0.05, 0.15], speed: [2, 5], shape: 'sphere', radius: 0.02, drag: 4, size: [0.04, 0], colorStart: '#fff6d0', colorEnd: '#ff9a2e', fadeIn: 0, texture: 'spark', spin: [0, 0] }),
+  ], layers: [
+    L('flash', { name: 'Flash', life: 0.06, size: 0.55, spikes: 5, sharpness: 3, core: 0.25, color: '#fff6d0', color2: '#ffa53a', intensity: 2.2, fadeIn: 0, fadeOut: 0.8, scale: [1, 0.6] }),
+    L('light', { name: 'Light', life: 0.07, range: 7, color2: '#ffb347', intensity: 1.2, fadeIn: 0, fadeOut: 1 }),
+  ] },
+  weaponTrail: { duration: 1, loop: true, emitters: [], layers: [
+    L('trail', { name: 'Trail', width: 1.2, points: 22, axis: [0, 1, 0], color: '#ffffff', color2: '#3fb8ff', intensity: 1.49, noise: 0.4, scroll: [2, 0] }),
+  ] },
 };
 
 export function emptyVfx(preset = 'fire') {
@@ -83,7 +208,8 @@ export function emptyVfx(preset = 'fire') {
 }
 
 export function describeVfx() {
-  return { fileFormat: '{ format: "blackshark-vfx", version: 1, duration, loop, emitters: [...] }', emitterDefaults: EMITTER_DEFAULTS, shapes: VFX_SHAPES, textures: VFX_TEXTURES, presets: Object.keys(VFX_PRESETS) };
+  return { fileFormat: '{ format: "blackshark-vfx", version: 1, duration, loop, emitters: [...], layers: [...] }', emitterDefaults: EMITTER_DEFAULTS, shapes: VFX_SHAPES, textures: VFX_TEXTURES,
+    layerDefaults: LAYER_DEFAULTS, layerTypes: Object.fromEntries(Object.entries(LAYER_TYPES).map(([k, v]) => [k, { desc: v.desc, params: v.params }])), presets: Object.keys(VFX_PRESETS) };
 }
 
 // ---------- textures ----------
@@ -297,16 +423,19 @@ export class VFXSystem {
     this.loop = def.loop !== false;
     this.emitters = (def.emitters || []).map((e) => new Emitter(e, this));
     for (const e of this.emitters) this.object.add(e.points);
+    this.layers = (def.layers || []).map((l) => new VfxLayer(l, this));
+    for (const l of this.layers) this.object.add(l.object);
+    this.span = Math.max(this.duration, ...this.layers.filter((l) => l.cfg.type !== 'trail').map((l) => l.end));
     this.time = 0; this.playing = false;
     this._worldSpaceAdded = false;
   }
   get alive() { return this.emitters.reduce((n, e) => n + e.count, 0); }
-  get finished() { return !this.loop && this.time > this.duration && this.alive === 0; }
+  get finished() { return !this.loop && this.time > this.span && this.alive === 0 && !this.layers.some((l) => l.cfg.type === 'trail' && l.hist?.length); }
   play() { this.playing = true; return this; }
   stop(clear = false) { this.playing = false; if (clear) for (const e of this.emitters) { e.count = 0; e.geometry.setDrawRange(0, 0); } return this; }
-  restart() { this.time = 0; for (const e of this.emitters) { e.count = 0; e.acc = 0; } this.playing = true; return this; }
+  restart() { this.time = 0; for (const e of this.emitters) { e.count = 0; e.acc = 0; } for (const l of this.layers) l.cycle = -1; this.playing = true; return this; }
   update(dt) {
-    if (!this.playing && this.alive === 0) return;
+    if (!this.playing && this.alive === 0 && !this.layers.some((l) => l.object.visible || l.hist?.length)) return;
     const prev = this.time;
     this.time += dt;
     for (const e of this.emitters) {
@@ -318,12 +447,18 @@ export class VFXSystem {
       const wrapped = this.loop && plt >= 0 && Math.floor(lt / this.duration) > Math.floor(plt / this.duration);
       e.update(dt, active, cyc, pcyc, wrapped);
     }
+    const ci = this.loop ? Math.floor(this.time / this.duration) : 0;
+    const ct = this.loop ? this.time - ci * this.duration : this.time;
+    for (const l of this.layers) l.update(dt, ct - (+l.cfg.delay || 0), ci, l.cfg.type === 'trail' ? this.playing : (this.playing || !this.loop), this.time);
   }
-  dispose() { for (const e of this.emitters) e.dispose(); this.object.removeFromParent(); }
+  dispose() { for (const e of this.emitters) e.dispose(); for (const l of this.layers) l.dispose(); this.object.removeFromParent(); }
 }
 
 const jsonCache = new Map();
 export async function loadVfx(src, baseUrl, { fresh = false } = {}) {
+  // a built-in preset by name ('sparks', 'explosion', ...) or an effect object
+  if (src && typeof src === 'object') return src;
+  if (typeof src === 'string' && !/[/.]/.test(src) && VFX_PRESETS[src]) return emptyVfx(src);
   const url = new URL(src, baseUrl || location.href).href;
   if (fresh || !jsonCache.has(url)) jsonCache.set(url, fetch(url + (fresh ? `?v=${Date.now()}` : '')).then((r) => { if (!r.ok) throw new Error(`${src}: HTTP ${r.status}`); return r.json(); }));
   try { return await jsonCache.get(url); } catch (e) { jsonCache.delete(url); throw e; }

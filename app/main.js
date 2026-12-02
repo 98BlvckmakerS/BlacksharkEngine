@@ -9,6 +9,7 @@ const { ClaudeSession } = require('./lib/claude');
 const { startMcpServer } = require('./lib/mcp');
 const { buildWeb, preview, MIME } = require('./lib/build');
 const templates = require('./lib/templates');
+const { ImageGen } = require('./lib/imagegen');
 
 const ENGINE_ROOT = path.join(__dirname, '..');
 // Same settings folder whether run from source (name "blackshark-engine") or installed ("BlackShark Engine").
@@ -70,12 +71,12 @@ function registerProtocol() {
 }
 
 // ---------- editor bridge (MCP -> renderer) ----------
-function askEditor(method, args = {}) {
+function askEditor(method, args = {}, timeoutMs = 60000) {
   if (!win || win.isDestroyed()) return Promise.reject(new Error('Editor window is not open.'));
   if (!project) return Promise.reject(new Error('No project is open in BlackShark Engine.'));
   const id = ++reqSeq;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Editor did not answer ${method} in time.`)); }, 60000);
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Editor did not answer ${method} in time.`)); }, timeoutMs);
     pending.set(id, { resolve, reject, timer });
     win.webContents.send('mcp:request', { id, method, args });
   });
@@ -104,7 +105,7 @@ const mcpApi = {
     const files = await project.list();
     const by = (pre) => files.filter((f) => f.path.startsWith(pre)).map((f) => f.path);
     const open = await askEditor('currentScenePath').catch(() => null);
-    return { name: project.meta.name, folder: project.root, openScene: open, startScene: project.meta.startScene,
+    return { name: project.meta.name, mode: project.meta.mode || '3d', folder: project.root, openScene: open, startScene: project.meta.startScene,
       scenes: by('scenes/'), scripts: by('scripts/'), assets: by('assets/') };
   },
   async importAssets(paths) {
@@ -158,8 +159,9 @@ function handle(channel, fn) {
 handle('app:info', async () => ({
   version: app.getVersion(), platform: process.platform, selftest: SELFTEST, mcpTest: process.env.BLACKSHARK_MCP_TEST === '1',
   placeModels: process.env.BLACKSHARK_SELFTEST_PLACE ? JSON.parse(process.env.BLACKSHARK_SELFTEST_PLACE) : null,
+  selftestTemplate: process.env.BLACKSHARK_SELFTEST_TEMPLATE || null, imagegenMock: process.env.BLACKSHARK_IMAGEGEN_MOCK === '1', gfxProbe: process.env.BLACKSHARK_GFX_PROBE ? JSON.parse(process.env.BLACKSHARK_GFX_PROBE) : null,
   mcp: mcp ? { url: mcp.url, port: mcp.port } : null, recent: readRecent(),
-  documents: app.getPath('documents'),
+  documents: app.getPath('documents'), templates: templates.templateList(),
 }));
 handle('project:create', async ({ name, template, parent }) => {
   let dir = parent;
@@ -183,6 +185,29 @@ handle('project:open', async (dir) => {
 handle('project:close', async () => { project?.close(); claude?.stop(); project = git = claude = null; win?.setTitle('BlackShark Engine'); });
 handle('project:readText', (rel) => need().readText(rel));
 handle('project:writeText', (rel, text) => need().writeText(rel, text));
+handle('project:writeBinary', async (rel, base64) => {
+  const abs = need().resolve(rel);
+  await fsp.mkdir(path.dirname(abs), { recursive: true });
+  await fsp.writeFile(abs, Buffer.from(String(base64), 'base64'));
+  return rel;
+});
+handle('project:readBase64', async (rel) => (await fsp.readFile(need().resolve(rel))).toString('base64'));
+
+// ---------- AI image generation (keys stay in the main process) ----------
+let imagegen = null;
+const imageGen = () => (imagegen ||= new ImageGen(app.getPath('userData')));
+handle('imagegen:status', () => imageGen().status());
+handle('imagegen:save', (patch) => imageGen().save(patch));
+handle('imagegen:generate', async (opts = {}) => {
+  // references: project image paths used to keep a character consistent
+  const references = [];
+  for (const rel of (opts.references || []).slice(0, 4)) {
+    const ext = path.extname(rel).toLowerCase();
+    references.push({ mime: ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png', data: (await fsp.readFile(need().resolve(rel))).toString('base64') });
+  }
+  engineLog('info', `Generating image with ${opts.provider || imageGen().settings.provider}…`);
+  return imageGen().generate({ ...opts, references });
+});
 handle('project:exists', (rel) => need().exists(rel));
 handle('project:list', (rel) => need().list(rel));
 handle('project:remove', (rel) => need().remove(rel));
@@ -207,7 +232,7 @@ handle('project:newScript', async (name) => {
   await project.writeText(file, templates.NEW_SCRIPT(name));
   return file;
 });
-handle('project:emptyScene', () => templates.emptyScene());
+handle('project:emptyScene', () => templates.emptyScene(project?.meta?.mode));
 
 handle('git:status', () => git ? git.status() : { repo: false });
 handle('git:init', () => git.init());
@@ -256,7 +281,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1600, height: 960, minWidth: 1100, minHeight: 700, backgroundColor: '#17171c', title: 'BlackShark Engine',
     show: !SELFTEST || process.env.BLACKSHARK_HIDE !== '1',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: !SELFTEST },
   });
   win.loadURL('blackshark://app/editor/index.html');
   win.webContents.on('console-message', (...args) => {

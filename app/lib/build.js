@@ -20,8 +20,12 @@ const LIBS = {
   'lib/three/addons/curves/NURBSCurve.js': 'three/examples/jsm/curves/NURBSCurve.js',
   'lib/three/addons/curves/NURBSUtils.js': 'three/examples/jsm/curves/NURBSUtils.js',
   'lib/three/addons/libs/fflate.module.js': 'three/examples/jsm/libs/fflate.module.js',
+  'lib/three/addons/objects/Sky.js': 'three/examples/jsm/objects/Sky.js',
+  'lib/three/addons/environments/RoomEnvironment.js': 'three/examples/jsm/environments/RoomEnvironment.js',
   'lib/rapier/rapier.mjs': '@dimforge/rapier3d-compat/dist/rapier.mjs',
 };
+// whole addon folders the runtime's graphics (post-processing) needs
+const LIB_DIRS = { 'lib/three/addons/postprocessing': 'three/examples/jsm/postprocessing', 'lib/three/addons/shaders': 'three/examples/jsm/shaders', 'lib/three/addons/math': 'three/examples/jsm/math' };
 
 function playerHtml(title, startScene) {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -65,7 +69,8 @@ try {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   const rt = new GameRuntime({ renderer, canvas, uiRoot: document.getElementById('ui'), baseUrl: './', log, project });
   await rt.start(scene);
   document.getElementById('loading').remove();
@@ -99,6 +104,7 @@ async function buildWeb(projectRoot) {
     await fsp.mkdir(path.dirname(d), { recursive: true });
     await fsp.copyFile(path.join(NM, src), d);
   }
+  for (const [dest, src] of Object.entries(LIB_DIRS)) await copyDir(path.join(NM, src), path.join(out, dest));
   await copyDir(path.join(ENGINE_ROOT, 'runtime'), path.join(out, 'engine'));
   let files = 0;
   for (const dir of ['scenes', 'scripts', 'assets', 'ui']) files += await copyDir(path.join(projectRoot, dir), path.join(out, dir));

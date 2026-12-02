@@ -29,7 +29,11 @@ editor's Play mode and in your exported game, so what you see when you press Pla
 15. [Play, export and publish](#15-play-export-and-publish)
 16. [Keyboard shortcuts](#16-keyboard-shortcuts)
 17. [Project files](#17-project-files)
-18. [Troubleshooting](#18-troubleshooting)
+18. [2D games](#18-2d-games)
+19. [AI images and comic dialogue](#19-ai-images-and-comic-dialogue)
+20. [Graphics styles and camera shake](#20-graphics-styles-and-camera-shake)
+21. [Input: keyboard, gamepad and touch](#21-input-keyboard-gamepad-and-touch)
+22. [Troubleshooting](#22-troubleshooting)
 
 ---
 
@@ -62,9 +66,24 @@ npm start
 
 The **Home** screen lists recent projects.
 
-- **New project:** type a name, pick a template (*Starter* has a player, coins, crates and a follow camera;
-  *Empty* is a blank 3D scene), click **Create project…** and choose the parent folder.
+- **New project:** type a name, pick a template (*3D starter* has a player, coins, crates and a follow camera;
+  *Empty 3D scene* is blank; *2D platformer starter* and *Empty 2D scene* make a [2D project](#18-2d-games)),
+  click **Create project…** and choose the parent folder.
   Every project gets its own git repository.
+  Genre templates are playable games to build on, each with commented scripts:
+
+  | 3D games | 2D games |
+  |---|---|
+  | Third-person adventure (orbit camera, double jump) | 2D platformer |
+  | 3D platformer (moving platforms, checkpoints, lava) | 2D top-down adventure (NPC dialogue, gate) |
+  | First-person shooter (mouse look, gun in hand, recoil, reload) | 2D space shooter (waves, bosses) |
+  | Third-person shooter (over-the-shoulder aim, shoulder swap) | |
+  | Top-down twin-stick shooter (dash, enemy waves) | 2D brawler (punch combo, kick) |
+  | Melee / sword combat (combo, spin, dodge roll) | 2D endless runner (jump, slide) |
+  | Racing (drift, laps, checkpoints) | Comic / visual novel (branching story) |
+  | Flight (bank-to-turn plane, rings) | |
+  | 2.5D side-scroller (3D art, X/Y movement) | |
+  | Farm / life sim (day-night, crops, shop) | |
 - **Open project folder…:** open any folder that contains a `project.json`.
 - The **⌂** button in the toolbar closes the project and goes back to Home.
 
@@ -83,7 +102,7 @@ A project is an ordinary folder, so you can keep it in GitHub, open it in VS Cod
 └──────────────────────────────────────────────────────┴───────────┘
 ```
 
-- **Toolbar:** Save, Undo/Redo, the Move/Rotate/Scale tools, Snap, **▶ Play**, Export web, Preview in browser.
+- **Toolbar:** Save, Undo/Redo, the Move/Rotate/Scale tools, Snap, **▶ Play**, Layout, Input, Export web, Preview in browser.
 - **Hierarchy:** every object in the scene. Drag one onto another to parent it. Double-click to rename.
   **+ Add** creates objects.
 - **Scene view:** the 3D view of your level.
@@ -93,6 +112,10 @@ A project is an ordinary folder, so you can keep it in GitHub, open it in VS Cod
 - **Console:** logs, warnings and errors from the editor and your game.
 - **Source Control:** git changes, commits and history.
 - **Claude:** chat with Claude, who can build and change the game for you (see section 13).
+
+**Arranging the panels:** drag the edge between two panels to resize them (double-click an edge to reset it).
+Drag a panel's title bar onto another panel to swap their places. **▦ Layout** in the toolbar shows or hides
+each panel and has **Reset layout**. Your layout is remembered.
 
 ---
 
@@ -133,8 +156,19 @@ a visibility switch and a parent. The other sections depend on the object type:
 | Model | Model file, tint, toon/outline, **Animation** (clip, autoplay, loop, or an anim graph), extra animation files, materials |
 | Light | Directional, point, spot, hemisphere or ambient; color, intensity, distance, angle, shadows |
 | Camera | Field of view, near/far, "Main camera" (what the game sees) |
-| Empty | Nothing; use it to group things or as a waypoint |
+| Empty | Nothing; use it to group things or as a waypoint. **Built-in model** turns it into a car, plane, rifle, pistol or sword |
 | VFX | Effect file, play on start, and buttons to open the VFX maker or make a new effect |
+
+**Characters and held items.** A capsule's **Shape** can be *Humanoid mannequin*: a jointed figure that walks, runs and
+jumps by itself as it moves. To give it a weapon or item, add an empty, set its **Built-in model** (sword, pistol,
+rifle), drag it onto the mannequin in the Hierarchy and set **Held in** to the right or left hand. The arms take a pose
+for it. Scripts can play actions on the figure:
+
+```js
+const rig = this.object.userData.rig;
+rig.trigger('attack');   // also punch, kick, hit, wave, cheer
+rig.aiming = true;       // raise a held gun to aim
+```
 
 Every type except lights and cameras also has a **Physics** section (see section 6) and a **Scripts** section.
 
@@ -328,6 +362,24 @@ coinSparkle, dust, rain, snow, confetti), or click **New effect** on a VFX objec
   Non-looping effects clean themselves up when they finish.
 - From graphs: the *Spawn VFX* node (visual scripts and behaviour trees).
 
+### Ability effects (layers)
+
+Next to particle emitters, an effect can have **Layers**: shader-drawn shapes that make anime / AAA-style abilities.
+Click *Layers → + Add…* in the VFX maker: Slash arc, Shockwave ring, Magic circle, Beam, Pillar, Energy sphere,
+Swirl / tornado, Impact star, Lightning, Trail, Light flash and Camera shake. Each has a start delay and life, colours
+(core + glow), intensity (bright values bloom in Stylized / Realistic), noise to break it up, fades, scale over life and spin.
+
+Ready-made abilities in **Presets**: `slash`, `fireSlash`, `impact`, `shockwave`, `lightningStrike`, `beam`, `magicCircle`,
+`healPillar`, `aura`, `energyOrb`, `portal`, `tornado`, `teleport`, `weaponTrail`. Mix them with *+ Add parts of a preset…*.
+
+```js
+// no file needed for presets
+this.game.vfx('slash', { position: this.object.position, rotation: [0, this.object.rotation.y * 57.3, 0] });
+this.game.vfx('beam', { position: hand, lookAt: target.position });
+const trail = await this.game.vfx('weaponTrail', { parent: this.find('Sword') });
+```
+Effects with a *Camera shake* layer shake the camera when they go off (players can turn shake off).
+
 ---
 
 ## 12. Importing models, animations, Unity and Unreal assets
@@ -440,7 +492,141 @@ Everything is plain JSON or JavaScript, so you can read, diff and merge it. The 
 
 ---
 
-## 18. Troubleshooting
+## 18. 2D games
+
+A project is 2D when `project.json` has `"mode": "2d"`. Pick a 2D template on the Home screen, or switch an existing
+project with **Scene settings → Project → Mode** (click empty space in the Hierarchy to see Scene settings).
+
+In 2D mode:
+
+- **Scene view:** a flat, orthographic view of the X/Y plane. Right- or middle-drag to pan, scroll to zoom.
+  The gizmo moves and scales on X/Y and rotates around Z. Opening a scene frames the main camera's view.
+- **Sprites** (**+ Add → Sprite**, or drag a PNG/JPG from Assets into the scene): a flat, unlit picture, or a
+  coloured rectangle or circle when there is no image. In the Inspector:
+  - **Image**, **Tint/Color**, **Opacity**, **Flip X / Y**.
+  - **Layer:** higher layers draw on top (backgrounds negative, characters positive).
+  - **Pixels per unit:** a 100 px wide image is 1 unit wide at 100. Scale the object to resize it.
+  - **Pixel art:** sharp, unblurred pixels.
+  - **Sprite sheet:** set **Columns** and **Rows**; cells are numbered left to right, top to bottom from 0.
+    **Animations** are JSON: `{ "run": { "frames": "0-5", "fps": 12, "loop": true } }`. **Play** picks the one that
+    starts automatically. **+ Animation from all frames** makes one from the whole sheet.
+- **Camera:** set the camera's **Projection** to *Orthographic (2D)*. **Size** is half the visible height in units.
+  The scene view shows its 16:9 frame.
+- **Physics:** bodies stay on the X/Y plane and only spin around Z. Shapes: box, circle, capsule. A sprite's
+  collider matches its size.
+
+Scripts get a sprite helper:
+
+```js
+export default {
+  update() {
+    const x = this.game.input.axis('A', 'D');
+    this.rb.setVelocity(x * 6, this.rb.velocity.y, 0);
+    if (x) this.sprite.flipX = x < 0;
+    this.sprite.play(x ? 'run' : 'idle');           // names from the sprite's animations
+  },
+};
+```
+
+Also: `this.sprite.play('attack', { restart: true })`, `this.sprite.onFinish = (name) => {}` (non-looping),
+`this.sprite.current`, `this.sprite.setFrame(3)`, `this.game.cameraSize = 8` (zoom), `this.game.mouseWorld`
+and `this.game.screenToWorld(x, y)` (mouse position in the world).
+
+Exported 2D games are the same static web build as 3D games.
+
+---
+
+## 19. AI images and comic dialogue
+
+**Image keys.** Assets → ✨ Generate image… → **Keys…**. Paste a Google Gemini key and/or a fal.ai key. Keys are stored only
+on this PC (in the engine's settings folder), never in your project or git. Each image is billed to that account.
+
+**Generate image.** Write what you want, then pick a *kind* (sprite, portrait, background, comic panel, item, tile), a *style*
+(comic, manga, ink noir, pixel art, cartoon, painted, visual novel) and an aspect. *Transparent* cuts the character out of a
+green background for you. Pick existing images as *references* to keep a character looking the same. The result is saved in
+assets/textures/generated with a .prompt.json note next to it, and *Add to scene* puts it in as a sprite.
+Claude can do the same with its generate_image tool; ask it for "a portrait of the rival in the same style as hero.png".
+
+**Dialogue.** Assets → + New → Dialogue makes assets/dialogue/intro.dialogue.json: characters, captions, speech bubbles that
+point at objects, shouts, thoughts and branching choices that read and change game variables. Start it from any script:
+
+```js
+async onTriggerEnter(other) {
+  if (other.name !== 'Player') return;
+  await this.game.dialogue('assets/dialogue/intro.dialogue.json');
+  if (this.game.vars.brave) this.game.sendEvent('startFight');
+}
+```
+
+The game pauses while the dialogue is open. The format is in docs/FORMAT.md (Dialogue). A comic-style game is mostly
+generated background panels (`background` on a node), portraits, and dialogue files.
+
+---
+
+## 20. Graphics styles and camera shake
+
+Click empty space in the Hierarchy to see **Scene settings**. Under **Graphics**, pick a style:
+
+| Style | Look |
+|---|---|
+| Toon | Flat toon shading and ink outlines (per object: Toon / Outline). The default. |
+| Stylized | Soft studio light, AgX tone mapping, bloom on bright parts, richer colour, a light vignette. |
+| Realistic | AAA-style: physical sky with a sun, sky lighting on PBR materials, ambient occlusion, 4K soft shadows, filmic (ACES) tone mapping, subtle bloom, SMAA. Toon materials become PBR and outlines hide. |
+
+Every value under the style (exposure, sun height and direction, bloom, ambient occlusion, anti-aliasing, saturation,
+contrast, vignette, shadows, shadow quality) can be changed; **Reset** goes back to the preset. The editor previews the look;
+untick *Preview in editor* if your PC struggles. Realistic is the heaviest: use Medium shadows or FXAA on weak laptops.
+Scripts can change it while playing: `this.game.graphics = { bloom: false }`.
+
+**Camera shake** (also in Scene settings) is on by default. Call it from a script on hits, landings and explosions:
+
+```js
+onCollision(other) { if (other.name === 'Enemy') this.game.shake(0.5, 0.3); }
+```
+
+`amount` is how far the camera moves (0.1 small bump, 0.5 big hit), `duration` is in seconds. *Strength* scales every shake,
+*Shake on impacts* shakes automatically when physics bodies hit hard, and `this.game.shakeEnabled = false` turns it off
+(good for an options menu). Visual scripts have **Camera Shake** and **Set Camera Shake On/Off** nodes.
+
+---
+
+## 21. Input: keyboard, gamepad and touch
+
+Click **🎮 Input** in the toolbar (or *Open input setup…* in Scene settings).
+
+1. **Turn on the control types** your game supports: *Keyboard & mouse*, *Gamepad* (Xbox, PlayStation, Switch pads) and
+   *Touch (mobile)*. Each one you turn on gets its own column of bindings, and Gamepad and Touch show their layout on the right.
+2. **Load a preset** to start fast: Default, Platformer, Shooter, Twin-stick, Melee, Fighter, Racing, Flight, Runner or Story.
+   New projects made from a genre template already have the right preset.
+3. **Edit the actions.** An action is a name your scripts use (Jump, Fire, Move). *Button* actions are on/off; *Direction (2D)*
+   actions (Move, Look, Aim) give an x/y vector.
+   - Keyboard: click **+** and press a key or click a mouse button. Directions have up/down/left/right keys, or *Mouse movement* for look.
+   - Gamepad: pick buttons (A, B, X, Y, LB, RB, LT, RT, D-pad, sticks…) or a stick for directions. Connect a pad and press
+     buttons to see them light up on the drawing.
+   - Touch: a *Button* (with a short label), a *Joystick* (bottom-left), *Drag to look* (right half of the screen) or *Hidden*.
+     Pause/Menu buttons go in the top-right corner. Opacity and Size change the whole layout; the phone frame previews it.
+4. **Save.** It goes into `project.json` and also into exported games.
+
+Touch controls appear by themselves on phones and tablets. Tick *Always show* to see and test them on your PC in Play mode.
+
+In scripts:
+
+```js
+update(dt) {
+  const move = this.game.input.vector('Move');          // {x, y}, -1..1, from WASD, stick or joystick
+  if (this.game.input.actionPressed('Jump')) this.jump(); // true for one frame
+  if (this.game.input.action('Fire')) this.fire();        // held
+  if (this.game.input.device === 'gamepad') { /* show pad button hints */ }
+  this.game.input.vibrate(0.6, 200);                      // rumble on a gamepad
+}
+```
+
+Old scripts that read keys (`input.key('Space')`) keep working: a gamepad or touch button also presses the action's first
+keyboard key, and the right stick or *Drag to look* moves the "mouse", so mouse-look cameras work on every device.
+
+---
+
+## 22. Troubleshooting
 
 | Problem | Fix |
 |---|---|

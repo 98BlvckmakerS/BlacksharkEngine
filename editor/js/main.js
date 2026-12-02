@@ -1,4 +1,6 @@
 // Editor boot: home screen, toolbar, shortcuts, file watching, self-test.
+import { openInputSetup } from './input-editor.js';
+import { initLayout } from './layout.js';
 import { state, on, emit, el, call, log, toast, openScene, saveScene, undo, redo, deleteObject, duplicateObject, getObject, selectObject } from './state.js';
 import { Viewport } from './viewport.js';
 import { initHierarchy } from './hierarchy.js';
@@ -21,6 +23,7 @@ async function showHome() {
   $('home').classList.remove('hidden');
   $('editor').classList.add('hidden');
   info = await call('app:info');
+  fillTemplates(info.templates || []);
   const ul = $('recent');
   ul.innerHTML = '';
   if (!info.recent.length) ul.append(el('li', { class: 'muted' }, 'No recent projects'));
@@ -33,6 +36,24 @@ async function showHome() {
     pill.textContent = !s.installed ? 'Claude Code not installed' : s.loggedIn ? 'Claude: signed in' : 'Claude: not signed in (sign in from the editor)';
     pill.className = 'pill ' + (s.loggedIn ? 'ok' : 'warn');
   }).catch(() => {});
+}
+
+// New-project templates, grouped: Basic, 3D genres, 2D genres.
+function fillTemplates(list) {
+  const sel = $('np-template');
+  if (!list.length || sel.dataset.filled) return;
+  sel.dataset.filled = '1';
+  sel.innerHTML = '';
+  const groups = {};
+  for (const t of list) (groups[t.group] ||= []).push(t);
+  for (const [g, items] of Object.entries(groups)) {
+    const og = el('optgroup', { label: g === '3D' ? '3D games' : g === '2D' ? '2D games' : g });
+    for (const t of items) og.append(el('option', { value: t.id }, t.label));
+    sel.append(og);
+  }
+  const desc = $('np-desc');
+  const show = () => { const t = list.find((x) => x.id === sel.value); desc.textContent = t ? `${t.mode.toUpperCase()} · ${t.desc}` : ''; };
+  sel.addEventListener('change', show); show();
 }
 
 function homeError(msg) { const b = $('home-error'); b.textContent = msg; b.classList.toggle('hidden', !msg); }
@@ -93,6 +114,7 @@ function setupToolbar() {
     try { await saveScene(); await call('build:web'); const url = await call('build:preview'); log('info', 'Preview running at ' + url); }
     catch (e) { toast(e.message, true); }
   });
+  $('tb-input').addEventListener('click', () => openInputSetup());
   $('tb-manual').addEventListener('click', () => call('shell:open', 'https://github.com/98BlvckmakerS/blacksharkengine/blob/main/docs/MANUAL.md'));
   on('dirty', (d) => $('tb-scene').classList.toggle('dirty', d));
   on('sceneOpened', (p) => { $('tb-scene').textContent = '/ ' + p.replace('scenes/', ''); });
@@ -171,15 +193,20 @@ async function selftest(dir) {
   const fail = async (m) => { await out('FAIL ' + m); await call('app:quit'); };
   try {
     const exists = await call('app:info');
+    const tpl = exists.selftestTemplate;
+    if (tpl === 'vfx') return await selftestVfx(dir, exists);
+    if (tpl === 'models') return await selftestModels(dir, exists);
+    if (tpl && (tpl === 'genres' || (exists.templates || []).some((t) => t.group !== 'Basic' && tpl.split(',').includes(t.id)))) return await selftestGenres(dir, exists);
     let p;
     try { p = await call('project:open', dir); }
-    catch { const parent = dir.replace(/[\\/][^\\/]+$/, ''); const name = dir.split(/[\\/]/).pop(); p = await call('project:create', { name, template: 'starter', parent }); }
+    catch { const parent = dir.replace(/[\\/][^\\/]+$/, ''); const name = dir.split(/[\\/]/).pop(); p = await call('project:create', { name, template: exists.selftestTemplate || 'starter', parent }); }
     await enterProject(p);
     await viewport.whenSynced();
     await new Promise((r) => setTimeout(r, 1500));
     await out(`scene objects=${state.scene.objects.length} viewport objects=${viewport.objects.size}`);
     const shotDir = dir + '\\..\\';
     await call('app:screenshotToFile', `${shotDir}selftest-editor.png`);
+    if (state.project.meta.mode === '2d') return await selftest2d(out, shotDir, exists);
     if (exists.mcpTest) {
       await out('WAITING_FOR_MCP_TEST');
       for (let i = 0; i < 240 && !(await call('project:exists', '.blackshark/mcp-test-done')); i++) await new Promise((r) => setTimeout(r, 500));
@@ -263,15 +290,299 @@ async function selftest(dir) {
   } catch (e) { await fail(e.stack || e.message); }
 }
 
+// Built-in model close-ups (BLACKSHARK_SELFTEST_TEMPLATE=models): mannequin poses, car and plane in toon / realistic.
+async function selftestModels(dir, exists) {
+  const out = (m) => call('app:log', 'SELFTEST ' + m);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const parent = dir.replace(/[\\/][^\\/]+$/, '');
+  const shot = async (name) => { try { await call('app:screenshotToFile', `${parent}/${name}.png`); } catch (e) { await out(`screenshot ${name} failed: ${e.message}`); } };
+  const p = await call('project:create', { name: 'models-showcase', template: 'empty', parent });
+  await enterProject(p);
+  await viewport.whenSynced();
+  const logStart = state.logs.length;
+  for (const style of ['toon', 'realistic']) {
+    await viewport.play(); await wait(400);
+    const rt = viewport.runtime, g = rt.game, cam = rt.camera;
+    g.graphics = { style };
+    const men = [];
+    const colors = ['#f2c14e', '#5aa9e6', '#d64545', '#7bd389', '#b48cff'];
+    for (let i = 0; i < 5; i++) men.push(await g.spawn('capsule', { name: 'Man' + i, transform: { position: [-3 + i * 1.5, 1, 2], rotation: [0, i === 4 ? 180 : 75, 0] }, props: { color: colors[i], toon: true, outline: true, look: 'mannequin' } }));
+    const car = await g.spawn('empty', { name: 'CarX', transform: { position: [-3.2, 0.6, -2.5], rotation: [0, 35, 0] }, props: { look: 'car', color: '#e5534b' } });
+    const plane = await g.spawn('empty', { name: 'PlaneX', transform: { position: [3.2, 1.2, -2.5], rotation: [0, -35, 0] }, props: { look: 'plane', color: '#2f7dd1' } });
+    const give = async (m, look, aim) => { const w = await g.spawn('empty', { name: look, props: { look, hold: 'right', color: '#4a5058' } }); const r = m.userData.rig; r.socket('right').add(w); w.position.set(0, 0, 0); w.rotation.set(0, 0, 0); r.hold = look; r.aiming = aim; };    await give(men[0], 'rifle', true); await give(men[1], 'sword', false); await give(men[2], 'pistol', true); await give(men[3], 'rifle', false);    men[4].userData.rig.trigger('cheer', 3);
+    const t0 = performance.now();
+    const keep = setInterval(() => { cam.position.set(-0.5, 1.9, 6.3); cam.lookAt(-0.8, 1.1, 2); const t = (performance.now() - t0) / 1000; men[0].position.x = -3 + Math.sin(t * 3) * 0.6; }, 5);
+    await wait(700);
+    await shot(`models-${style}`);
+    clearInterval(keep);
+    const keep2 = setInterval(() => { cam.position.set(-3.2 + 3.2, 2.2, 1.5); cam.lookAt(-3.2, 0.5, -2.5); }, 5);
+    await wait(300); await shot(`models-${style}-car`); clearInterval(keep2);
+    const keep3 = setInterval(() => { cam.position.set(3.2 - 3.5, 3, 3.2); cam.lookAt(3.2, 1.2, -2.5); }, 5);
+    await wait(300); await shot(`models-${style}-plane`); clearInterval(keep3);
+    void car; void plane;
+    viewport.stop(); await wait(300);
+  }
+  // layout: drag the Claude/inspector edge, swap Hierarchy with Claude, hide the bottom panel, then reset
+  { const L = window.__layout; L.reset(); await wait(200);
+    const g = document.querySelector('.lay-gutter.lay-v:nth-of-type(n)') && [...document.querySelectorAll('.lay-gutter.lay-v')][2];
+    const r = g.getBoundingClientRect(), x = r.left + 3, y = r.top + 40;
+    const ev = (t, cx) => g.dispatchEvent(new PointerEvent(t, { clientX: cx, clientY: y, pointerId: 1, bubbles: true, button: 0 }));
+    ev('pointerdown', x); ev('pointermove', x - 120); ev('pointerup', x - 120);
+    L.swap('left', 'claude'); L.set({ ...L.state, hidden: { bottom: true } }); await wait(400);
+    const st = L.state, vw = document.getElementById('viewport').getBoundingClientRect();
+    await out(`layout c4=${st.size.c4} leftAt=${st.at.left} claudeAt=${st.at.claude} bottomHidden=${!!st.hidden.bottom} viewport=${Math.round(vw.width)}x${Math.round(vw.height)}`);
+    document.getElementById('tb-layout').click(); await wait(150); await shot('layout-custom');
+    document.body.click(); L.reset(); await wait(200); }
+  const errs = state.logs.slice(logStart).filter((l) => l.level === 'error');
+  await out(`models errors=${errs.length}${errs.length ? ' :: ' + errs.map((e) => e.msg).join(' | ').slice(0, 600) : ''}`);
+  await out('DONE');
+  if (!exists.selftestKeepOpen) await call('app:quit');
+}
+
+// VFX showcase self-test (BLACKSHARK_SELFTEST_TEMPLATE=vfx): spawns every ability effect and screenshots them per graphics style.
+async function selftestVfx(dir, exists) {
+  const out = (m) => call('app:log', 'SELFTEST ' + m);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const parent = dir.replace(/[\\/][^\\/]+$/, '');
+  const shot = async (name) => { try { await call('app:screenshotToFile', `${parent}/${name}.png`); } catch (e) { await out(`screenshot ${name} failed: ${e.message}`); } };
+  const p = await call('project:create', { name: 'vfx-showcase', template: 'empty', parent });
+  await enterProject(p);
+  await viewport.whenSynced();
+  const logStart = state.logs.length;
+  const errs = [];
+  const oe = console.error; console.error = (...a) => { errs.push(a.join(' ').slice(0, 300)); oe(...a); };
+  const groups = (exists.vfxShots || 'slash,fireSlash,impact,shockwave|lightningStrike,beam,explosion,teleport|magicCircle,healPillar,aura,energyOrb|portal,tornado,weaponTrail').split('|');
+  for (const style of ['toon', 'stylized', 'realistic']) {
+    for (let gi = 0; gi < groups.length; gi++) {
+      await viewport.play(); await wait(500);
+      const rt = viewport.runtime, g = rt.game;
+      const night = style !== 'toon';
+      g.graphics = night ? { style, sky: false } : { style };
+      if (night) { const { Color } = await import('three'); await wait(50); rt.scene.background = new Color('#090b16'); rt.scene.environment = null; rt.scene.traverse((o) => { if (o.isLight) o.intensity *= 0.25; }); }
+      const cam = rt.camera;
+      const names = groups[gi].split(',');
+      const fx = [];
+      const at = {};
+      names.forEach((n, i) => { at[n] = [(i - (names.length - 1) / 2) * 5, 0.05, 0]; });
+      const keep = setInterval(() => { cam.position.set(0, 6.5, 13); cam.lookAt(0, 1.2, 0); }, 5);
+      for (const n of names) {
+        const opts = { position: at[n] };
+        if (n === 'beam') { opts.position = [at[n][0] - 2, 1.2, 0]; opts.lookAt = [at[n][0] + 3, 1.2, -6]; }
+        if (n === 'portal') { opts.position = [at[n][0], 2, 0]; }
+        if (n === 'energyOrb') opts.position = [at[n][0], 1.2, 0];
+        const s = await g.vfx(n, opts);
+        if (n === 'weaponTrail' && s) { const t0 = performance.now(); const mv = setInterval(() => { const t = (performance.now() - t0) / 1000; s.object.position.set(at[n][0] + Math.cos(t * 5) * 1.6, 1.2 + Math.sin(t * 2.5) * 0.4, Math.sin(t * 5) * 1.6); s.object.rotation.y = -t * 5; }, 8); setTimeout(() => clearInterval(mv), 3000); }
+        fx.push(s);
+      }
+      const delay = { 0: 140, 1: 160, 2: 900, 3: 900 }[gi] ?? 400;
+      await wait(delay);
+      await shot(`vfx-${style}-${gi}`);
+      await wait(400);
+      if (gi < 2) await shot(`vfx-${style}-${gi}b`);
+      clearInterval(keep);
+      viewport.stop(); await wait(250);
+    }
+  }
+  { const { emptyVfx } = await import('/runtime/vfx.js'); const { openVfxEditor } = await import('./vfx-editor.js');
+    await call('project:writeText', 'assets/vfx/heal.vfx.json', JSON.stringify(emptyVfx('healPillar'), null, 2));
+    await openVfxEditor('assets/vfx/heal.vfx.json'); await wait(900);
+    document.querySelectorAll('#vx-left .vx-em')[1]?.click(); await wait(400); await shot('vfx-editor'); }
+  console.error = oe;
+  const shaderErr = errs.filter((e) => /shader|WebGLProgram|GLSL/i.test(e));
+  const logErr = state.logs.slice(logStart).filter((l) => l.level === 'error');
+  await out(`vfx showcase shaderErrors=${shaderErr.length}${shaderErr.length ? ' :: ' + shaderErr.join(' | ').slice(0, 1500) : ''} errors=${logErr.length}${logErr.length ? ' :: ' + logErr.map((e) => e.msg).join(' | ').slice(0, 600) : ''}`);
+  await out('vfx done');
+  await out('DONE');
+  if (!exists.selftestKeepOpen) await call('app:quit');
+}
+
+// Genre self-test (BLACKSHARK_SELFTEST_TEMPLATE=genres, or a comma list of template ids): creates a project from
+// each template, plays it with simulated input, screenshots it and reports errors. Also checks dialogue and mock image gen.
+async function selftestGenres(dir, exists) {
+  const out = (m) => call('app:log', 'SELFTEST ' + m);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, bubbles: true }));
+  const tap = async (code, ms = 80) => { key(code, true); await wait(ms); key(code, false); };
+  const want = exists.selftestTemplate === 'genres' ? null : exists.selftestTemplate.split(',');
+  const list = (exists.templates || []).filter((t) => (want ? want.includes(t.id) : t.group !== 'Basic'));
+  const parent = dir.replace(/[\\/][^\\/]+$/, '');
+  const shotDir = parent + '\\';
+  const shot = async (name) => { try { await call('app:screenshotToFile', `${shotDir}${name}.png`); } catch (e) { await out(`screenshot ${name} failed: ${e.message}`); } };
+  let totalErrors = 0;
+  for (const t of list) {
+    const p = await call('project:create', { name: `genre-${t.id}`, template: t.id, parent });
+    await enterProject(p);
+    await viewport.whenSynced();
+    await wait(900);
+    await shot(`genre-${t.id}-editor`);
+    const logStart = state.logs.length;
+    await viewport.play();
+    await wait(900);
+    const rt = viewport.runtime, g = rt?.game;
+    const player = g?.find('Player') || g?.find('Car') || g?.find('Plane');
+    const p0 = player?.position.clone();
+    const canvas = viewport.canvas;
+    const r = canvas.getBoundingClientRect();
+    const click = (button = 0) => { const o = { clientX: r.left + r.width * 0.6, clientY: r.top + r.height * 0.4, button, bubbles: true, pointerId: 1 }; canvas.dispatchEvent(new PointerEvent('pointermove', o)); canvas.dispatchEvent(new PointerEvent('pointerdown', o)); window.dispatchEvent(new PointerEvent('pointerup', o)); };
+    // generic input: forward + right, jump, fire / attack
+    key('KeyW', true); key('KeyD', true);
+    await wait(700);
+    await tap('Space');
+    click(0); await wait(120); click(0); await wait(120); click(0);
+    await tap('KeyJ'); await tap('KeyK');
+    await wait(700);
+    key('KeyW', false); key('KeyD', false);
+    const moved = p0 && player ? player.position.distanceTo(p0) : 0;
+    let extra = '';
+    if (t.id === '2d-topdown') {
+      // walk up to the elder and talk: the dialogue must open, show a bubble, advance and close
+      const elder = g.find('NPC Elder');
+      player.userData.rb.teleport(elder.position.x - 1.2, elder.position.y, 0);
+      await wait(200);
+      g.vars.coins = 5;
+      await tap('KeyE');
+      await wait(500);
+      const bubble = !!document.querySelector('#game-ui .bsd-bubble');
+      await shot(`genre-${t.id}-dialogue`);
+      for (let i = 0; i < 6 && !document.querySelector('#game-ui .bsd-choice'); i++) { await tap('Space'); await wait(250); await tap('Space'); await wait(150); }
+      const choices = document.querySelectorAll('#game-ui .bsd-choice').length;
+      await shot(`genre-${t.id}-choices`);
+      await tap('Digit1'); await wait(300);
+      for (let i = 0; i < 8 && g.dialogueActive; i++) { await tap('Space'); await wait(200); }
+      await wait(600);
+      extra = ` dialogue bubble=${bubble} choices=${choices} gateOpen=${g.vars.gateOpen} coins=${g.vars.coins} closed=${!g.dialogueActive} gateGone=${!g.find('Gate')}`;
+    }
+    if (t.id === '2d-comic') {
+      await wait(1500);
+      extra = ` comic dialogueActive=${g.dialogueActive} panel=${!!document.querySelector('#game-ui .bsd-caption, #game-ui .bsd-bubble, #game-ui .bsd-panel')}`;
+      await shot(`genre-${t.id}-dialogue`);
+    }
+    if (t.id === 'fps' || t.id === 'top-down-shooter' || t.id === 'melee') extra = ` score=${g.vars.score} enemies=${g.vars.enemies?.size ?? '-'} shake=${rt.shake.enabled}`;
+    if (t.id === 'racing') extra = ` speed=${g.find('Car')?.userData.rb.velocity.length().toFixed(1)}`;
+    await shot(`genre-${t.id}-play`);
+    if (exists.gfxProbe && t.id === exists.gfxProbe.template) {
+      for (const [name, patch] of Object.entries(exists.gfxProbe.variants)) {
+        g.graphics = patch; await wait(400); await shot(`gfx-${name}`);
+      }
+    }
+    const gfx = rt.graphics.cfg;
+    viewport.stop();
+    await wait(300);
+    const errors = state.logs.slice(logStart).filter((l) => l.level === 'error');
+    totalErrors += errors.length;
+    await out(`genre ${t.id} mode=${t.mode} style=${gfx.style} post=${!!rt.graphics?.composer || gfx.bloom} objects=${state.scene.objects.length} moved=${moved.toFixed(2)}${extra} errors=${errors.length}${errors.length ? ' :: ' + errors.map((e) => e.msg).join(' | ').slice(0, 600) : ''}`);
+    if (t.id === 'platformer') {
+      // Input setup editor + a fake gamepad + touch overlay in Play
+      const { openInputSetup } = await import('./input-editor.js');
+      const dlg = await openInputSetup();
+      dlg.cfg.devices.touch = true; dlg.cfg.touch.alwaysShow = true;
+      document.querySelector('.inp-dev:nth-child(3)')?.click(); document.querySelector('.inp-dev:nth-child(3)')?.click();
+      await wait(400);
+      await shot('input-setup');
+      await dlg.save(); dlg.close();
+      const btn = (p) => ({ pressed: p, value: p ? 1 : 0 });
+      const pad = { connected: true, id: 'Selftest pad', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => btn(false)) };
+      const realGP = navigator.getGamepads.bind(navigator);
+      navigator.getGamepads = () => [pad];
+      const ls2 = state.logs.length;
+      await viewport.play(); await wait(900);
+      const g2 = viewport.runtime.game, pl = g2.find('Player'), s0 = pl.position.clone();
+      const touchUi = document.querySelectorAll('#game-ui .bst-btn').length, stickUi = !!document.querySelector('#game-ui .bst-stick');
+      pad.axes[0] = 1; await wait(600);
+      pad.buttons[0] = btn(true); await wait(150); const jumped = viewport.runtime.inputMap.action('Jump'), dev = g2.input.device; pad.buttons[0] = btn(false);
+      await wait(500);
+
+      await shot('input-play-touch');
+      const padMoved = pl.position.x - s0.x;
+      pad.axes[0] = 0;
+      viewport.stop(); await wait(300);
+      navigator.getGamepads = realGP;
+      const errs = state.logs.slice(ls2).filter((l) => l.level === 'error');
+      totalErrors += errs.length;
+      await out(`input setup saved=${!!state.project.meta.input?.devices?.touch} touchButtons=${touchUi} stick=${stickUi} padMovedX=${padMoved.toFixed(2)} jumpHeld=${jumped} device=${dev} errors=${errs.length}${errs.length ? ' :: ' + errs.map((e) => e.msg).join(' | ').slice(0, 400) : ''}`);
+    }
+    if (t.id === '2d-comic' && exists.imagegenMock) {
+      const { generateImage } = await import('./imagegen.js');
+      const img = await generateImage({ prompt: 'selftest hero portrait', name: 'hero', kind: 'portrait', style: 'comic', transparent: true, place: true });
+      await viewport.whenSynced();
+      await out(`imagegen path=${img.path} size=${img.width}x${img.height} sprite=${!!img.sprite} exists=${await call('project:exists', img.path)} sidecar=${await call('project:exists', img.path.replace(/\.png$/, '.prompt.json'))}`);
+    }
+  }
+  const build = await call('build:web');
+  await out(`build files=${build.files}`);
+  await out(`genres done errors=${totalErrors}`);
+  await out('DONE');
+  if (!exists.selftestKeepOpen) await call('app:quit');
+}
+
+// 2D self-test (BLACKSHARK_SELFTEST_TEMPLATE=2d): plays the 2D platformer starter with simulated keys.
+async function selftest2d(out, shotDir, exists) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, bubbles: true }));
+  await out(`2d mode viewport2d=${viewport.mode2d} editorCamera=${viewport.camera.type} sprites=${[...viewport.objects.values()].filter((o) => o.userData.sprite).length}`);
+  if (exists.mcpTest) {
+    await out('WAITING_FOR_MCP_TEST');
+    for (let i = 0; i < 240 && !(await call('project:exists', '.blackshark/mcp-test-done')); i++) await wait(500);
+    await call('project:remove', '.blackshark/mcp-test-done').catch(() => {});
+    if (state.playing) viewport.stop();
+    await out(`after mcp test objects=${state.scene.objects.length}`);
+  }
+  // image sprite sheet: use a window screenshot as a 2 x 2 sheet with an animation
+  await call('app:screenshotToFile', `${state.project.root}\\assets\\textures\\sheet.png`);
+  const sheet = await bridge.addObject({ type: 'sprite', name: 'Sheet Sprite', position: [-8, 2, 0], scale: [0.4, 0.4, 1],
+    props: { image: 'assets/textures/sheet.png', color: '#ffffff', columns: 2, rows: 2, pixelsPerUnit: 100, layer: 3, animations: { cycle: { frames: '0-3', fps: 8, loop: true } } },
+    animation: { clip: 'cycle', autoplay: true } });
+  await viewport.whenSynced();
+  const so = viewport.objects.get(sheet.id);
+  const map = so?.userData.sprite?.mesh.material.map;
+  await out(`2d image sprite size=${so?.userData.spriteSize.map((n) => n.toFixed(2)).join('x')} repeat=${map?.repeat.x},${map?.repeat.y} img=${map?.image?.width}x${map?.image?.height}`);
+  const { saveScene: save } = await import('./state.js');
+  await save();
+  await viewport.play();
+  await wait(1500);
+  const rt = viewport.runtime, g = rt?.game;
+  const sheetRt = g?.find('Sheet Sprite')?.userData.sprite;
+  await out(`2d image sprite playing=${sheetRt?.current} frame=${sheetRt?.frame}`);
+  const player = g?.find('Player');
+  const y0 = player?.position.y;
+  await out(`2d play camera=${rt?.camera.type} is2D=${g?.is2D} playerY=${y0?.toFixed(2)} playerZ=${player?.position.z.toFixed(3)} spritesAnimated=${rt?.sprites.length}`);
+  const x0 = player.position.x;
+  key('KeyD', true); await wait(700); key('KeyD', false);
+  await wait(200);
+  const x1 = player.position.x;
+  await out(`2d run right dx=${(x1 - x0).toFixed(2)} flipX=${player.userData.sprite.flipX} coins=${g.vars.coins}`);
+  key('Space', true); await wait(60); key('Space', false);
+  let peak = player.position.y;
+  for (let i = 0; i < 20; i++) { await wait(25); peak = Math.max(peak, player.position.y); }
+  await out(`2d jump rise=${(peak - y0).toFixed(2)} z=${player.position.z.toFixed(3)}`);
+  key('KeyA', true); await wait(300); key('KeyA', false);
+  await out(`2d run left flipX=${player.userData.sprite.flipX}`);
+  const w = g.screenToWorld(0, 0);
+  await out(`2d screenToWorld centre=(${w.x.toFixed(2)}, ${w.y.toFixed(2)}) camera=(${rt.camera.position.x.toFixed(2)}, ${rt.camera.position.y.toFixed(2)})`);
+  await wait(800);
+  await call('app:screenshotToFile', `${shotDir}selftest-2d-play.png`);
+  viewport.stop();
+  await wait(300);
+  await call('app:screenshotToFile', `${shotDir}selftest-2d-editor.png`);
+  const errors = state.logs.filter((l) => l.level === 'error');
+  await out(`errors=${errors.length}${errors.length ? ' :: ' + errors.map((e) => e.msg).join(' | ') : ''}`);
+  const build = await call('build:web');
+  await out(`build files=${build.files} out=${build.out}`);
+  await out('DONE');
+  if (!exists.selftestKeepOpen) await call('app:quit');
+}
+
 // ---------- boot ----------
 async function boot() {
   viewport = new Viewport();
+  window.__viewport = viewport;
   initHierarchy();
   initInspector(viewport);
   initAssets(viewport);
   initGraphEditors(viewport);
   initConsole();
   initGit();
+  window.__layout = initLayout();
   claude = initClaude();
   bridge = initBridge(viewport);
   setupToolbar();

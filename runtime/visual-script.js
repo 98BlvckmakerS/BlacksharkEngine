@@ -189,6 +189,12 @@ export const NODES = {
   // Effects, audio, UI, debug, scenes
   'vfx.spawn': { title: 'Spawn VFX', cat: 'Effects', in: [EXEC_IN, P('effect', 'string', 'assets/vfx/sparks.vfx.json', { asset: 'vfx' }), P('position', 'vector', [0, 0, 0]), P('attach', 'bool', false, { field: true, hint: 'follow self' })], out: [THEN],
     exec: (vs, n) => { vs.game.vfx(vs.in(n, 'effect'), vs.in(n, 'attach') ? { parent: vs.obj } : { position: vs.in(n, 'position') }); return 'then'; } },
+  'camera.shake': { title: 'Camera Shake', cat: 'Effects', in: [EXEC_IN, P('amount', 'number', 0.4), P('duration', 'number', 0.35), P('frequency', 'number', 18)], out: [THEN],
+    exec: (vs, n) => { vs.game.shake?.(vs.in(n, 'amount'), vs.in(n, 'duration'), vs.in(n, 'frequency')); return 'then'; } },
+  'camera.shakeEnabled': { title: 'Set Camera Shake On/Off', cat: 'Effects', in: [EXEC_IN, P('on', 'bool', true)], out: [THEN],
+    exec: (vs, n) => { if (vs.game.shake) vs.game.shakeEnabled = vs.in(n, 'on'); return 'then'; } },
+  'dialogue.start': { title: 'Start Dialogue', cat: 'UI', in: [EXEC_IN, P('dialogue', 'string', 'assets/dialogue/intro.dialogue.json'), P('node', 'string', '')], out: [THEN],
+    exec: (vs, n) => { vs.game.dialogue?.(vs.in(n, 'dialogue'), vs.in(n, 'node') ? { node: vs.in(n, 'node') } : {}).catch((e) => vs.game.log(e.message)); return 'then'; } },
   'audio.play': { title: 'Play Sound', cat: 'Effects', in: [EXEC_IN, P('sound', 'string', 'assets/audio/coin.mp3', { asset: 'audio' }), P('volume', 'number', 1), P('loop', 'bool', false, { field: true })], out: [THEN],
     exec: (vs, n) => { vs.game.sound(vs.in(n, 'sound'), { volume: vs.in(n, 'volume'), loop: vs.in(n, 'loop') }); return 'then'; } },
   'ui.text': { title: 'Show Text', cat: 'UI', in: [EXEC_IN, P('id', 'string', 'label'), P('text', 'string', 'Hello'), P('x', 'number', 20), P('y', 'number', 20), P('size', 'number', 24), P('color', 'string', '#ffffff'), P('center', 'bool', false, { field: true })], out: [THEN],

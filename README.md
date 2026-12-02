@@ -3,6 +3,7 @@
 A desktop game engine and editor for browser games, with **Claude** and **git** built in.
 
 - **Editor:** scene view with move/rotate/scale gizmos, hierarchy, inspector, assets, console.
+- **2D mode:** orthographic X/Y scene view, sprites and sprite-sheet animations, layers, flat physics, a 2D platformer template.
 - **Runtime:** Three.js rendering, toon shading + ink outlines, Rapier physics, FBX/glTF/OBJ models and animations, JavaScript scripts per object, HUD text. The same runtime runs in the editor (Play) and in exported games.
 - **Visual scripting:** Blueprint-style node graphs (100+ nodes) attached to objects like scripts, with live debugging.
 - **AI behaviour trees:** selectors, sequences, decorators, chase / patrol / wander / flee / line-of-sight, per-agent blackboard, live status view.
@@ -73,4 +74,5 @@ While the editor is open, its MCP server runs on `http://127.0.0.1:47615/mcp` wi
 5. Shared backend kit: accounts, Google sign-in, Paystack/Flutterwave, leaderboards, admin, multiplayer rooms
 6. ✅ Visual scripting, AI behaviour trees, anim graphs, VFX maker
 7. ✅ Windows installer
-8. UI builder, 2D mode; move the other games over
+8. ✅ 2D mode (sprites, sprite sheets, orthographic camera, flat physics)
+9. UI builder; move the other games over

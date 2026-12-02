@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { el, call, log, toast, on, state, getObject, addObject } from './state.js';
-import { VFXSystem, VFX_PRESETS, VFX_TEXTURES, VFX_SHAPES, EMITTER_DEFAULTS, clearVfxCache } from '/runtime/vfx.js';
+import { VFXSystem, VFX_PRESETS, VFX_TEXTURES, VFX_SHAPES, EMITTER_DEFAULTS, clearVfxCache, LAYER_TYPES, LAYER_DEFAULTS, layerDefaults } from '/runtime/vfx.js';
 
 let ed = null;
 export const isVfx = (p) => /\.vfx\.json$/i.test(p);
@@ -114,6 +114,8 @@ class VfxEditor {
     this.savedText = text;
     try { this.data = JSON.parse(text); } catch (e) { toast(`${this.path} is not valid JSON: ${e.message}`, true); this.data = { format: 'blackshark-vfx', version: 1, duration: 2, loop: true, emitters: [] }; }
     this.data.emitters ||= [];
+    this.data.layers ||= [];
+    this.selKind = 'emitter';
     this.history = []; this.future = [];
     this.setDirty(false);
     this.rebuild(); this.draw();
@@ -163,23 +165,37 @@ class VfxEditor {
       const cb = el('input', { type: 'checkbox', title: 'Enabled' }); cb.checked = e.enabled !== false;
       cb.addEventListener('change', () => { this.checkpoint(); e.enabled = cb.checked; this.changed(); });
       cb.addEventListener('click', (ev) => ev.stopPropagation());
-      return el('div', { class: 'vx-em' + (i === this.sel ? ' active' : ''), onclick: () => { this.sel = i; this.draw(); } },
+      return el('div', { class: 'vx-em' + (i === this.sel && this.selKind === 'emitter' ? ' active' : ''), onclick: () => { this.sel = i; this.selKind = 'emitter'; this.draw(); } },
         cb, el('span', { class: 'vx-swatch', style: `background:linear-gradient(90deg, ${e.palette?.[0] || e.colorStart}, ${e.palette?.[1] || e.colorEnd})` }), el('span', { class: 'grow' }, e.name || 'Emitter'),
         el('button', { class: 'small', title: 'Duplicate', onclick: (ev) => { ev.stopPropagation(); this.checkpoint(); ems.splice(i + 1, 0, { ...JSON.parse(JSON.stringify(e)), name: e.name + ' copy' }); this.sel = i + 1; this.changed(true); } }, '⧉'),
         el('button', { class: 'small danger', title: 'Delete', onclick: (ev) => { ev.stopPropagation(); this.checkpoint(); ems.splice(i, 1); this.sel = Math.max(0, Math.min(this.sel, ems.length - 1)); this.changed(true); } }, '✕'));
     }),
     !ems.length ? el('div', { class: 'muted small-note' }, 'No emitters. Add one or load a preset.') : ''));
+    const lys = this.data.layers ||= [];
+    const addSel = el('select', {}, el('option', { value: '' }, '+ Add…'), Object.entries(LAYER_TYPES).map(([k, t]) => el('option', { value: k, title: t.desc }, t.label)));
+    addSel.addEventListener('change', () => { if (!addSel.value) return; this.checkpoint(); const l = layerDefaults(addSel.value); l.name = LAYER_TYPES[addSel.value].label; lys.push(l); this.selKind = 'layer'; this.selL = lys.length - 1; this.changed(true); });
+    L.append(el('div', { class: 'ge-sec' }, el('div', { class: 'ge-sec-head' }, el('span', { title: 'Shader shapes: slashes, rings, magic circles, beams, lightning…' }, 'Layers'), addSel),
+      ...lys.map((l, i) => {
+        const cb = el('input', { type: 'checkbox', title: 'Enabled' }); cb.checked = l.enabled !== false;
+        cb.addEventListener('change', () => { this.checkpoint(); l.enabled = cb.checked; this.changed(); });
+        cb.addEventListener('click', (ev) => ev.stopPropagation());
+        return el('div', { class: 'vx-em' + (this.selKind === 'layer' && i === this.selL ? ' active' : ''), onclick: () => { this.selKind = 'layer'; this.selL = i; this.draw(); } },
+          cb, el('span', { class: 'vx-swatch', style: `background:linear-gradient(90deg, ${l.color2 || '#3fa9ff'}, ${l.color || '#ffffff'})` }), el('span', { class: 'grow' }, (l.name || LAYER_TYPES[l.type]?.label || l.type) + ' · ' + l.type),
+          el('button', { class: 'small', title: 'Duplicate', onclick: (ev) => { ev.stopPropagation(); this.checkpoint(); lys.splice(i + 1, 0, { ...JSON.parse(JSON.stringify(l)), name: (l.name || l.type) + ' copy' }); this.selKind = 'layer'; this.selL = i + 1; this.changed(true); } }, '⧉'),
+          el('button', { class: 'small danger', title: 'Delete', onclick: (ev) => { ev.stopPropagation(); this.checkpoint(); lys.splice(i, 1); this.selL = Math.max(0, Math.min(this.selL || 0, lys.length - 1)); if (!lys.length) this.selKind = 'emitter'; this.changed(true); } }, '✕'));
+      }),
+      !lys.length ? el('div', { class: 'muted small-note' }, 'Layers are shader shapes: slash arcs, shockwaves, magic circles, beams, pillars, lightning, trails, light flashes, camera shake.') : ''));
     const names = Object.keys(VFX_PRESETS);
     L.append(el('div', { class: 'ge-sec' }, el('div', { class: 'ge-sec-head' }, el('span', {}, 'Presets')),
       el('div', { class: 'vx-presets' }, names.map((n) => el('button', { class: 'small', title: 'Replace this effect with the preset', onclick: () => {
-        if (this.data.emitters.length && !confirm(`Replace this effect with the "${n}" preset?`)) return;
+        if ((this.data.emitters.length || this.data.layers?.length) && !confirm(`Replace this effect with the "${n}" preset?`)) return;
         this.checkpoint();
         const p = JSON.parse(JSON.stringify(VFX_PRESETS[n]));
-        Object.assign(this.data, { duration: p.duration, loop: p.loop, emitters: p.emitters });
-        this.sel = 0; this.changed(true);
+        Object.assign(this.data, { duration: p.duration, loop: p.loop, emitters: p.emitters, layers: p.layers || [] });
+        this.sel = 0; this.selL = 0; this.selKind = p.emitters.length ? 'emitter' : 'layer'; this.changed(true);
       } }, n))),
-      el('div', { class: 'muted small-note' }, 'Add a preset\'s emitters to this effect:'),
-      (() => { const s = el('select', {}, el('option', { value: '' }, '+ Add emitters from preset…'), names.map((n) => el('option', { value: n }, n))); s.addEventListener('change', () => { if (!s.value) return; this.checkpoint(); this.data.emitters.push(...JSON.parse(JSON.stringify(VFX_PRESETS[s.value].emitters))); this.sel = this.data.emitters.length - 1; this.changed(true); }); return s; })()));
+      el('div', { class: 'muted small-note' }, 'Add a preset\'s emitters and layers to this effect:'),
+      (() => { const s = el('select', {}, el('option', { value: '' }, '+ Add parts of a preset…'), names.map((n) => el('option', { value: n }, n))); s.addEventListener('change', () => { if (!s.value) return; this.checkpoint(); const pr = JSON.parse(JSON.stringify(VFX_PRESETS[s.value])); this.data.emitters.push(...pr.emitters); (this.data.layers ||= []).push(...(pr.layers || [])); this.sel = Math.max(0, this.data.emitters.length - 1); this.changed(true); }); return s; })()));
   }
 
   drawRight() {
@@ -190,6 +206,7 @@ class VfxEditor {
       row('Duration (s)', num(d.duration ?? 2, setD('duration'), 0.1)),
       row('Loop', check(d.loop !== false, setD('loop'))),
       el('div', { class: 'muted small-note' }, 'Non-looping effects spawned with game.vfx() remove themselves when finished.'));
+    if (this.selKind === 'layer') return this.drawLayer(R);
     const e = d.emitters[this.sel];
     if (!e) return;
     const g = (k) => e[k] ?? EMITTER_DEFAULTS[k];
@@ -234,6 +251,49 @@ class VfxEditor {
         row('Opacity start', num(g('alphaStart'), set('alphaStart'), 0.05)),
         row('Opacity end', num(g('alphaEnd'), set('alphaEnd'), 0.05)),
         row('Fade in (part of life)', num(g('fadeIn'), set('fadeIn'), 0.05))));
+  }
+  drawLayer(R) {
+    const l = this.data.layers[this.selL];
+    if (!l) return;
+    const T = LAYER_TYPES[l.type] || { params: {} };
+    const dflt = { ...LAYER_DEFAULTS, ...T.params };
+    const g = (k) => l[k] ?? dflt[k];
+    const set = (k, full = false) => (v) => { this.checkpoint(); l[k] = v; this.changed(full); };
+    const group = (title, ...rows) => el('details', { class: 'vx-group', open: true }, el('summary', {}, title), ...rows);
+    const label = (k) => k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+    const param = (k) => {
+      const v = g(k);
+      if (typeof v === 'boolean') return row(label(k), check(v, set(k)));
+      if (Array.isArray(v)) return row(label(k), vec(v, set(k)));
+      return row(label(k) + (k === 'arc' ? ' °' : ''), num(v, set(k), Math.abs(v) >= 5 ? 1 : 0.05));
+    };
+    const noLook = l.type === 'shake' || l.type === 'light';
+    R.append(
+      el('h3', {}, `Layer · ${T.label || l.type}`),
+      el('div', { class: 'muted small-note' }, T.desc || ''),
+      row('Name', text(g('name'), set('name', 'left'))),
+      group('Timing',
+        row('Start delay (s)', num(g('delay'), set('delay'), 0.02)),
+        ...(l.type === 'trail' ? [] : [row('Life (s)', num(g('life'), set('life'), 0.05))]),
+        ...(noLook || l.type === 'trail' ? [] : [row('Fade in (part of life)', num(g('fadeIn'), set('fadeIn'), 0.05)), row('Fade out (part of life)', num(g('fadeOut'), set('fadeOut'), 0.05))])),
+      group('Shape', ...Object.keys(T.params || {}).map(param)),
+      ...(l.type === 'shake' ? [] : [group('Transform',
+        row('Position', vec(g('position'), set('position'))),
+        row('Rotation °', vec(g('rotation'), set('rotation'))),
+        row('Random rotation ±°', vec(g('randomRotation'), set('randomRotation'))),
+        row('Spin °/s', num(g('spin'), set('spin'), 5)),
+        row('Scale start/end', range(g('scale'), set('scale'), 0.05)),
+        row('Ease', select(g('ease'), ['out', 'linear', 'in', 'inout', 'punch'], set('ease'))))]),
+      ...(l.type === 'shake' ? [] : [group('Look',
+        ...(l.type === 'light' ? [] : [row('Core colour', color(g('color'), set('color', 'left')))]),
+        row(l.type === 'light' ? 'Light colour' : 'Glow colour', color(g('color2'), set('color2', 'left'))),
+        row('Intensity', num(g('intensity'), set('intensity'), 0.1)),
+        ...(l.type === 'light' ? [] : [
+          row('Opacity', num(g('opacity'), set('opacity'), 0.05)),
+          row('Blending', select(g('blending'), [['additive', 'Additive (glow)'], ['normal', 'Normal']], set('blending'))),
+          row('Noise / breakup', num(g('noise'), set('noise'), 0.05)),
+          row('Noise scale', num(g('noiseScale'), set('noiseScale'), 0.1)),
+          row('Noise scroll u/v', range(g('scroll'), set('scroll'), 0.1))]))]));
   }
 }
 
