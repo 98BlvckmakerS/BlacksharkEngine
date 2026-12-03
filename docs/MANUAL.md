@@ -563,6 +563,22 @@ generated background panels (`background` on a node), portraits, and dialogue fi
 
 ---
 
+### The dialogue editor
+
+Double-click a `.dialogue.json` file in Assets (or **+ New ▾ → Dialogue**) to open the node editor:
+
+- **Cards** are the steps of the conversation. Each card shows its lines. Click one to write lines on the right:
+  pick who speaks, the kind of line (say, shout, whisper, thought, caption box, narrator) and the text.
+  **more…** has a mood portrait, a speech bubble above an object, a condition, variables to set, an event and a sound.
+- **Wiring:** drag from a card's **then ▶** output onto the next card. A card with **choices** has one output per
+  answer, so each answer can lead somewhere different. Drop a wire on empty space to add the next card there.
+  Wire into **■ End** to finish. **▶ Start** points at the first card.
+- **Branch (if / else)** cards only play when their condition is true (e.g. `coins >= 3`); otherwise they follow **else**.
+- **Characters** (left) set each speaker's name, colour, side and portrait.
+- **▶ Test** plays the conversation in the game view (right-click a card → *Test from here* to start there);
+  the editor comes back when it ends. While it plays, the current card is highlighted.
+
+
 ## 20. Graphics styles and camera shake
 
 Click empty space in the Hierarchy to see **Scene settings**. Under **Graphics**, pick a style:

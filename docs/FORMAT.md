@@ -217,6 +217,7 @@ Comic / visual-novel conversations. Put them in `assets/dialogue/` and start one
 - Conditions: `"key"`, `"!key"`, `"key op value"` with ==, !=, >=, <=, >, <. Variables are `this.game.vars`, shared with scripts.
   In `set`, string values like `"+1"` / `"-3"` add to the current number.
 - `{key}` in text is replaced with the variable's value. Events reach every script's `onEvent(name, data)`.
+- `layout` (optional) holds the dialogue editor's card positions (`{ "intro": { "x": 380, "y": 40 } }`); the game ignores it.
 - Controls: click, Space, Enter or E advance (the first press finishes the typewriter); 1-9, or W/S/arrows then Enter, pick a choice;
   Esc skips the dialogue when it was started with `{ skippable: true }`.
 - Options: `this.game.dialogue(src, { node, pause: true, speed: 45, skippable })`. While a pausing dialogue is open, scripts and

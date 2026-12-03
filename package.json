@@ -1,6 +1,6 @@
 {
   "name": "blackshark-engine",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "BlackShark Engine: a desktop game engine and editor for browser games, with built-in Claude and git.",
   "author": "BlvckDev",
   "homepage": "https://github.com/98BlvckmakerS/blacksharkengine",

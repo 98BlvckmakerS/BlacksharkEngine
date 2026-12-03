@@ -9,8 +9,8 @@ import { CONDITION_OPS } from '/runtime/anim-graph.js';
 let viewport = null;
 export function initGraphEditors(vp) { viewport = vp; }
 
-export const GRAPH_KIND = (p) => /\.vs\.json$/i.test(p) ? 'vs' : /\.bt\.json$/i.test(p) ? 'bt' : /\.anim\.json$/i.test(p) ? 'anim' : null;
-const KIND_NAME = { vs: 'Visual Script', bt: 'Behaviour Tree', anim: 'Anim Graph' };
+export const GRAPH_KIND = (p) => /\.vs\.json$/i.test(p) ? 'vs' : /\.bt\.json$/i.test(p) ? 'bt' : /\.anim\.json$/i.test(p) ? 'anim' : /\.dialogue\.json$/i.test(p) ? 'dlg' : null;
+const KIND_NAME = { vs: 'Visual Script', bt: 'Behaviour Tree', anim: 'Anim Graph', dlg: 'Dialogue' };
 const CAT_COLOR = {
   Events: '#c0392b', Flow: '#7f8c8d', Variables: '#8e44ad', Values: '#2c7a7b', Math: '#2f855a', Logic: '#38a169', Vectors: '#d69e2e',
   Objects: '#2b6cb0', Physics: '#dd6b20', Input: '#b83280', Animation: '#6b46c1', AI: '#c05621', Effects: '#d53f8c', UI: '#3182ce', Debug: '#4a5568', Scenes: '#319795',
@@ -62,7 +62,8 @@ export async function openGraphEditor(path) {
   if (current && !current.close()) return null;
   const text = await call('project:readText', path);
   const m = shell();
-  const ed = kind === 'vs' ? new VisualScriptEditor(path) : kind === 'bt' ? new BehaviourTreeEditor(path) : new AnimGraphEditor(path);
+  const Dlg = kind === 'dlg' ? (await import('./dialogue-editor.js')).DialogueEditor : null;
+  const ed = kind === 'vs' ? new VisualScriptEditor(path) : kind === 'bt' ? new BehaviourTreeEditor(path) : Dlg ? new Dlg(path) : new AnimGraphEditor(path);
   current = ed;
   m.classList.remove('hidden');
   document.getElementById('ge-kind').textContent = KIND_NAME[kind];
@@ -73,9 +74,10 @@ export async function openGraphEditor(path) {
   return ed;
 }
 export function currentGraphEditor() { return current; }
+export function getViewport() { return viewport; }
 
 // ---------- shared base ----------
-class GraphEditor {
+export class GraphEditor {
   constructor(path) { this.path = path; this.dirty = false; this.history = []; this.future = []; this.files = []; }
   async mount(body) {
     body.innerHTML = '';
@@ -157,20 +159,20 @@ class GraphEditor {
 }
 
 // small form helpers
-function input(type, value, onChange, attrs = {}) {
+export function input(type, value, onChange, attrs = {}) {
   const i = el('input', { type, ...attrs });
   if (type === 'checkbox') { i.checked = !!value; i.addEventListener('change', () => onChange(i.checked)); }
   else { i.value = value ?? ''; i.addEventListener('change', () => onChange(type === 'number' ? (parseFloat(i.value) || 0) : i.value)); }
   i.addEventListener('keydown', (e) => e.stopPropagation());
   return i;
 }
-function selectBox(value, options, onChange) {
+export function selectBox(value, options, onChange) {
   const s = el('select', {}, options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; const opt = el('option', { value: v }, l); if (String(v) === String(value ?? '')) opt.selected = true; return opt; }));
   s.addEventListener('change', () => onChange(s.value));
   return s;
 }
-function row(label, control) { return el('label', { class: 'ge-row' }, el('span', {}, label), control); }
-function assetPicker(value, files, onChange, placeholder = '') {
+export function row(label, control) { return el('label', { class: 'ge-row' }, el('span', {}, label), control); }
+export function assetPicker(value, files, onChange, placeholder = '') {
   const wrap = el('div', { class: 'ge-asset' });
   const i = input('text', value, onChange, { placeholder, list: '' });
   const id = 'dl' + Math.random().toString(36).slice(2, 7);

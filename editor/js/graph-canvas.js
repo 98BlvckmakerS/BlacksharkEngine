@@ -282,7 +282,7 @@ export class GraphCanvas {
       if (tp && tn && this.host.contains(tn)) {
         if (tn.dataset.node === nodeId) return;
         this.o.onConnect?.(from, { node: tn.dataset.node, port: tp.dataset.port });
-      } else if (tn && this.mode === 'tree' && tn.dataset.node !== nodeId) {
+      } else if (tn && (this.mode === 'tree' || this.o.dropOnNode) && tn.dataset.node !== nodeId) {
         this.o.onConnect?.(from, { node: tn.dataset.node, port: fromOut ? 'in' : 'out' });
       } else if (!tn && this.host.contains(under)) {
         this.o.onBackgroundMenu?.(ev, this.toWorld(ev.clientX, ev.clientY), from);

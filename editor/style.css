@@ -359,3 +359,27 @@ select.gn-inline { width: auto; max-width: 110px; }
 .inp-pad-btn.used b { border-color: var(--accent); color: var(--accent); }
 .inp-pad-btn.live b { background: var(--accent); color: #000; }
 .inp-pad-btn span { max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+
+/* dialogue editor */
+.gn.gn-dlg { width: 270px; }
+.gn-dlg-head { display: flex; align-items: center; gap: 6px; white-space: normal; flex-wrap: wrap; }
+.gn-dlg-head .gn-port { margin-left: -14px; }
+.gn-badge.if { background: #c05621; color: #fff; } .gn-badge.ev { background: #553c9a; color: #fff; }
+.dlg-lines { padding: 6px 9px 2px; display: flex; flex-direction: column; gap: 3px; }
+.dlg-line { display: grid; grid-template-columns: auto 1fr; gap: 6px; line-height: 1.3; }
+.dlg-who { font-weight: 700; font-size: 11px; white-space: nowrap; max-width: 80px; overflow: hidden; text-overflow: ellipsis; }
+.dlg-text { color: #dedee8; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.dlg-line.t-shout .dlg-text { font-weight: 800; text-transform: uppercase; } .dlg-line.t-whisper .dlg-text, .dlg-line.t-thought .dlg-text { font-style: italic; color: #aab; }
+.dlg-line.t-caption .dlg-text { color: #f2d56b; }
+.dlg-outs { padding: 4px 0 7px; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid #33333f; margin-top: 4px; }
+.dlg-choice .gn-label { color: #f2d56b; }
+.gn-dlg-term { min-width: 130px; }
+.dlg-char { border-top: 1px solid var(--line); padding-top: 5px; display: flex; flex-direction: column; gap: 3px; }
+.dlg-char-top { display: grid; grid-template-columns: 30px 1fr 64px auto; gap: 4px; align-items: center; }
+.dlg-char-top input, .dlg-char-top select { min-width: 0; width: 100%; } .dlg-char-top input[type=color] { padding: 0; height: 24px; }
+.dlg-edit-line { border: 1px solid var(--line); border-radius: 7px; padding: 5px; display: flex; flex-direction: column; gap: 4px; background: #1c1c23; }
+.dlg-edit-top { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 4px; align-items: center; }
+.dlg-edit-top input, .dlg-edit-top select { min-width: 0; width: 100%; }
+.dlg-ta { width: 100%; resize: vertical; min-height: 38px; font: inherit; box-sizing: border-box; }
+.dlg-more summary { cursor: pointer; color: var(--muted); font-size: 11px; } .dlg-more[open] { display: flex; flex-direction: column; gap: 4px; }
+.dlg-edit-top.dlg-choice-top { grid-template-columns: 1fr auto; }

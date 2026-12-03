@@ -1150,6 +1150,7 @@ export class GameRuntime {
           sendEvent: (n, d) => game.sendEvent(n, d), sound: (s) => game.sound(s),
           locate: (name, offset) => rt._screenPoint(name, offset),
         }, json, opts);
+        runner.src = typeof src === 'string' ? src : opts.src || null;
         rt.dialogues.push(runner);
         return runner.finished;
       },

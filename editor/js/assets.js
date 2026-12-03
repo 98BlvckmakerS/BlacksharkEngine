@@ -15,7 +15,7 @@ export const ASSET_KINDS = {
 };
 export const VFX_PRESET_NAMES = Object.keys(VFX_PRESETS);
 
-export const isGraph = (p) => /\.(vs|bt|anim)\.json$/i.test(p);
+export const isGraph = (p) => /\.(vs|bt|anim|dialogue)\.json$/i.test(p);
 export const isVfxFile = (p) => /\.vfx\.json$/i.test(p);
 export const isScriptLike = (p) => p.startsWith('scripts/') && /\.(js|vs\.json|bt\.json)$/i.test(p);
 

@@ -196,6 +196,7 @@ async function selftest(dir) {
     const tpl = exists.selftestTemplate;
     if (tpl === 'vfx') return await selftestVfx(dir, exists);
     if (tpl === 'models') return await selftestModels(dir, exists);
+    if (tpl === 'dialogue') return await selftestDialogue(dir, exists);
     if (tpl && (tpl === 'genres' || (exists.templates || []).some((t) => t.group !== 'Basic' && tpl.split(',').includes(t.id)))) return await selftestGenres(dir, exists);
     let p;
     try { p = await call('project:open', dir); }
@@ -335,6 +336,51 @@ async function selftestModels(dir, exists) {
     document.body.click(); L.reset(); await wait(200); }
   const errs = state.logs.slice(logStart).filter((l) => l.level === 'error');
   await out(`models errors=${errs.length}${errs.length ? ' :: ' + errs.map((e) => e.msg).join(' | ').slice(0, 600) : ''}`);
+  await out('DONE');
+  if (!exists.selftestKeepOpen) await call('app:quit');
+}
+
+// Dialogue editor self-test (BLACKSHARK_SELFTEST_TEMPLATE=dialogue): node editor, wiring, save, then play it in the game view.
+async function selftestDialogue(dir, exists) {
+  const out = (m) => call('app:log', 'SELFTEST ' + m);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const parent = dir.replace(/[\/][^\/]+$/, '');
+  const shot = async (name) => { try { await call('app:screenshotToFile', `${parent}/${name}.png`); } catch (e) { await out(`screenshot ${name} failed: ${e.message}`); } };
+  const p = await call('project:create', { name: 'dialogue-test', template: 'starter', parent });
+  await enterProject(p);
+  await viewport.whenSynced();
+  const logStart = state.logs.length;
+  const { createAsset, openAssetEditor } = await import('./assets.js');
+  const path = await createAsset('dialogue', 'intro');
+  const ed = await openAssetEditor(path);
+  await wait(500);
+  const cards = document.querySelectorAll('#graph-modal .gn-dlg').length;
+  const wires = document.querySelectorAll('#graph-modal .gc-wire').length;
+  await shot('dialogue-editor');
+  // add a card after "talk", wire it, write a line
+  const id = ed.addNode('choice', 1500, 300);
+  ed.connect({ node: 'talk', port: 'out:next' }, { node: id, port: 'in:in' });
+  ed.connect({ node: id, port: 'out:c0' }, { node: '__end', port: 'in:in' });
+  ed.canvas.select([id]); await wait(200);
+  const ta = document.querySelector('#graph-modal .ge-right textarea');
+  ta.value = 'Shake on it, {coins} coins?'; ta.dispatchEvent(new Event('change'));
+  await wait(200);
+  await shot('dialogue-editor-card');
+  await ed.save();
+  const saved = JSON.parse(await call('project:readText', path));
+  const ok = saved.nodes.talk.next === id && saved.nodes[id].choices[0].goto === 'end' && saved.nodes[id].lines[0].text.startsWith('Shake');
+  // play it in the game view, from the "talk" card
+  ed.test('talk');
+  await wait(1500);
+  const live = document.querySelectorAll('#graph-modal .gn[data-status="running"]').length;
+  const ui = document.querySelector('#game-ui')?.innerText?.slice(0, 80).replace(/\s+/g, ' ');
+  await shot('dialogue-test-play');
+  const press = (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code === 'Space' ? ' ' : code, bubbles: true }));
+  for (let i = 0; i < 12 && state.playing; i++) { press('Space'); await wait(120); press('Space'); await wait(250); if (document.querySelector('.dlg-choices, [class*="choice"]')) press('Digit1'); }
+  await wait(600);
+  const back = !document.getElementById('graph-modal').classList.contains('hidden');
+  const errs = state.logs.slice(logStart).filter((l) => l.level === 'error');
+  await out(`dialogue cards=${cards} wires=${wires} saved=${ok} playUi="${ui}" stillPlaying=${state.playing} editorBack=${back} errors=${errs.length}${errs.length ? ' :: ' + errs.map((e) => e.msg).join(' | ').slice(0, 500) : ''}`);
   await out('DONE');
   if (!exists.selftestKeepOpen) await call('app:quit');
 }
