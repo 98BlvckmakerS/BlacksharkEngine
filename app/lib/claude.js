@@ -83,7 +83,9 @@ class ClaudeSession {
   static openLogin() {
     const bin = findClaude();
     if (process.platform === 'win32') {
-      spawn('cmd.exe', ['/c', 'start', '"Sign in to Claude"', 'cmd.exe', '/k', `"${bin}" auth login`], { detached: true, windowsHide: false, shell: false });
+      // windowsVerbatimArguments: Node must not re-quote these, or `start` reads the title's words as a program ("in")
+      spawn('cmd.exe', ['/d', '/c', `start "Sign in to Claude" cmd.exe /k ""${bin}" auth login"`],
+        { detached: true, windowsHide: false, shell: false, windowsVerbatimArguments: true }).unref();
     } else if (process.platform === 'darwin') {
       spawn('osascript', ['-e', `tell app "Terminal" to do script "${bin} auth login"`], { detached: true });
     } else {
